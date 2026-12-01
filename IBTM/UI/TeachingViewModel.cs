@@ -1024,8 +1024,17 @@ public partial class TeachingViewModel : ObservableObject
                 if (!await RecipeEditor.SaveAsync(cancellationToken: operation.Token))
                     SaveError = UiText.Get("Settings saved; recipe was not saved. ")
                         + (RecipeEditor.Error ?? UiText.Get("Cancelled"));
-                else if (IsFiducialSelected)
-                    FiducialMessage = UiText.Get("Recipe saved");
+                else if (IsInspectionSelected)
+                {
+                    var recipe = Recipes.Current;
+                    var inspection = recipe.BoltInspection;
+                    _logger.LogInformation(
+                        "Recipe {Recipe} saved: maximum shape error (mark 1, mark 2), HeatSink1=({First1}, {Second1}), HeatSink2=({First2}, {Second2}).",
+                        recipe.Name, inspection.Fiducials1.First.MaximumShapeError, inspection.Fiducials1.Second.MaximumShapeError,
+                        inspection.Fiducials2.First.MaximumShapeError, inspection.Fiducials2.Second.MaximumShapeError);
+                    if (IsFiducialSelected)
+                        FiducialMessage = UiText.Get("Recipe saved");
+                }
             }
             RefreshManualControls();
         }
@@ -1560,8 +1569,25 @@ public partial class TeachingViewModel : ObservableObject
                 case MotionGroup.InspectionGantry when point.UsesFiducialAlignment:
                     var taught = point.MovePosition;
                     var resumeLive = Inspection.IsLiveView;
-                    var alignment = await MeasureTeachingAlignmentAsync(SelectedPcb, operation.Token);
-                    await Inspection.MoveToAsync(alignment.Transform(taught), cancellationToken: operation.Token);
+                    var pcb = SelectedPcb;
+                    try
+                    {
+                        var alignment = await MeasureTeachingAlignmentAsync(pcb, operation.Token);
+                        var target = alignment.Transform(taught);
+                        await Inspection.MoveToAsync(target, cancellationToken: operation.Token);
+                        var actual = Inspection.Motion.Feedback.Position;
+                        _logger.LogInformation(
+                            "Teaching corrected move {Pcb}/{Point}: taught=({TaughtX:F3}, {TaughtY:F3}), target=({TargetX:F3}, {TargetY:F3}), "
+                                + "actual=({ActualX:F3}, {ActualY:F3}) mm, angle={Angle:F4} deg, first={First}, second={Second}.",
+                            pcb, point.Name, taught.X, taught.Y, target.X, target.Y, actual.X, actual.Y,
+                            alignment.AngleDegrees, alignment.First, alignment.Second);
+                    }
+                    catch (FiducialDetectionException exception)
+                    {
+                        SaveError = $"{InspectionTestMessage}: {UiText.Get(exception)}";
+                        InspectionTestMessage = null;
+                        _logger.LogWarning("Teaching corrected move {Pcb}/{Point} stopped: {Reason}.", pcb, point.Name, SaveError);
+                    }
                     if (resumeLive)
                         await Inspection.StartLiveViewAsync(operation.Token, LiveLightLevel);
                     break;
@@ -1949,9 +1975,9 @@ public partial class TeachingViewModel : ObservableObject
             var found = await Task.Run(() => FiducialDetector.Detect(captured.Frame, mark, resolution, learnContour), operation.Token);
             operation.Token.ThrowIfCancellationRequested();
             DetectedFiducial = found;
-            var center = _settings.InspectionGantry.ToMachinePosition(captured.Center, found.Center, captured.Frame.Width, captured.Frame.Height);
             if (registering)
             {
+                var center = _settings.InspectionGantry.ToMachinePosition(captured.Center, found.Center, captured.Frame.Width, captured.Frame.Height);
                 var images = await WithReferencePhotoAsync(pcb, point.ReferencePhotoTarget!.Value, FiducialImage, operation.Token);
                 // Keep the original size reference when re-registering a legacy recipe.
                 mark.ReferenceDiameterMm ??= FiducialDetector.GetReferenceDiameterMm(mark, resolution);
@@ -1976,7 +2002,8 @@ public partial class TeachingViewModel : ObservableObject
             }
             else
             {
-                FiducialMessage = $"X {center.X:0.###}  Y {center.Y:0.###} mm";
+                var offset = _settings.InspectionGantry.GetImageCenterOffsetMm(found.Center, captured.Frame.Width, captured.Frame.Height);
+                FiducialMessage = $"ΔX {offset.X:0.###}  ΔY {offset.Y:0.###} mm";
                 if (found.MatchScore is { } score)
                     FiducialMessage += $"   {UiText.Get("Match score")} {score:0.##}   {UiText.Get("Shape error")} {found.ShapeError:F5}";
             }

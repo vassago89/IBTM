@@ -26,14 +26,18 @@ public sealed class InspectionGantrySettings : Setting
         }
     }
 
-    public Point2D ToMachinePosition(AxisPosition camera, Point2D pixel, int width, int height)
+    public Point2D GetImageCenterOffsetMm(Point2D pixel, int width, int height)
     {
         if (CameraResolution is not { } resolution)
             throw new InvalidOperationException(UiText.Get("Set camera resolution"));
-        var x = pixel.X - width / 2d;
-        var y = pixel.Y - height / 2d;
         // Image right is machine X+; image down is machine Y-.
-        var position = new Point2D(camera.X + resolution * x, camera.Y - resolution * y);
+        return new((pixel.X - width / 2d) * resolution, (height / 2d - pixel.Y) * resolution);
+    }
+
+    public Point2D ToMachinePosition(AxisPosition camera, Point2D pixel, int width, int height)
+    {
+        var offset = GetImageCenterOffsetMm(pixel, width, height);
+        var position = new Point2D(camera.X + offset.X, camera.Y + offset.Y);
         if (!double.IsFinite(position.X) || !double.IsFinite(position.Y))
             throw new InvalidOperationException(UiText.Get("Invalid fiducial position"));
         return position;

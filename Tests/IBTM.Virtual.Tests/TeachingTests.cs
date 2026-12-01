@@ -348,13 +348,25 @@ public sealed class TeachingTests
             var planePoint = teaching.FilteredPoints.Single(point => point.Position.Target == TeachingTarget.HeightReference1);
             teaching.SelectedPoint = planePoint;
             await WaitUntilAsync(() => teaching.IsMoveToPointAllowed);
+            await teaching.ToggleLiveViewCommand.ExecuteAsync(null);
+            Assert.True(camera.IsLiveView);
+            void ShowPlaneAtCorrectedPosition(double x, double y, double z)
+            {
+                if (Math.Abs(x - 4) < 0.0001 && Math.Abs(y - 4.5) < 0.0001)
+                    camera.SourceImage = new(2, 2, 6, new byte[12]);
+            }
+            motion.PositionChanged += ShowPlaneAtCorrectedPosition;
             await teaching.MoveToPointCommand.ExecuteAsync(null);
+            motion.PositionChanged -= ShowPlaneAtCorrectedPosition;
             Assert.Null(teaching.SaveError);
             Assert.Null(teaching.InspectionTestMessage);
             Assert.Contains("+1", teaching.AlignmentTestResult);
             Assert.Contains("+0.5", teaching.AlignmentTestResult);
             Assert.Equal(4, motion.Position.X, 6);
             Assert.Equal(4.5, motion.Position.Y, 6);
+            Assert.True(camera.IsLiveView);
+            await WaitUntilAsync(() => teaching.CameraImage?.PixelWidth == 2);
+            await teaching.ToggleLiveViewCommand.ExecuteAsync(null);
             Assert.Null(teaching.Inspection.Station.GetAssembly(HeatSinkSlot.HeatSink1).Alignment);
             Assert.Equal(0, fiducials.First.MarkPosition!.X);
 
@@ -382,10 +394,14 @@ public sealed class TeachingTests
             await WaitUntilAsync(() => teaching.IsRecordInspectionBoltPositionAllowed);
             await teaching.RecordInspectionBoltPositionCommand.ExecuteAsync(null);
             Assert.Null(teaching.SaveError);
+            fiducials.First.MaximumShapeError = 0.1;
+            fiducials.Second.MaximumShapeError = 0.5;
             await teaching.SaveCommand.ExecuteAsync(null);
             Assert.Null(teaching.SaveError);
-            var stored = services.GetRequiredService<MachineStore>().LoadRecipe(teaching.Recipes.Current.Name)
-                .Pcb.BoltPoints.Single(point => point.Id == bolt.Id);
+            var savedRecipe = services.GetRequiredService<MachineStore>().LoadRecipe(teaching.Recipes.Current.Name);
+            Assert.Equal(0.1, savedRecipe.BoltInspection.Fiducials1.First.MaximumShapeError);
+            Assert.Equal(0.5, savedRecipe.BoltInspection.Fiducials1.Second.MaximumShapeError);
+            var stored = savedRecipe.Pcb.BoltPoints.Single(point => point.Id == bolt.Id);
             Assert.Equal(17d, stored.X!.Value, 6);
             Assert.Equal(27d, stored.Y!.Value, 6);
             Assert.Equal((30d, 40d), (stored.FasteningX, stored.FasteningY));
@@ -415,9 +431,13 @@ public sealed class TeachingTests
 
             camera.SourceImage = FiducialTests.CircleImage();
             await WaitUntilAsync(() => teaching.IsMoveToPointAllowed);
+            await teaching.ToggleLiveViewCommand.ExecuteAsync(null);
             await teaching.MoveToPointCommand.ExecuteAsync(null);
-            Assert.NotNull(teaching.SaveError);
+            Assert.Contains(UiText.Get("Fiducial 1"), teaching.SaveError);
             Assert.Equal((0d, 0d), (motion.Position.X, motion.Position.Y));
+            Assert.True(camera.IsLiveView);
+            await WaitUntilAsync(() => teaching.CameraImage?.PixelWidth == 200);
+            await teaching.ToggleLiveViewCommand.ExecuteAsync(null);
             await teaching.CheckAlignmentCommand.ExecuteAsync(null);
             Assert.Null(teaching.AlignmentTestResult);
             Assert.NotNull(teaching.InspectionTestError);

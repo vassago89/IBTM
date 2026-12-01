@@ -182,6 +182,8 @@ public sealed class FiducialTests
         var saved = new MachineStore(store.DatabaseFile).LoadSettings().Get<InspectionGantrySettings>();
         Assert.Equal(0.0125, saved.CameraResolution);
         var camera = new AxisPosition { X = 3, Y = 4 };
+        Assert.Equal(new(0, 0), saved.GetImageCenterOffsetMm(new(100, 100), 200, 200));
+        Assert.Equal(new(0.25, -0.1), saved.GetImageCenterOffsetMm(new(120, 108), 200, 200));
         Assert.Equal(new(3, 4), saved.ToMachinePosition(camera, new(100, 100), 200, 200));
         var position = saved.ToMachinePosition(camera, new(120, 108), 200, 200);
         Assert.Equal(3.25, position.X, 8);
