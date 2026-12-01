@@ -705,7 +705,7 @@ public sealed class BoltFasteningStation : AutoUnit
                             else
                             {
                                 await MoveToXYAsync(fasteningPosition.X, fasteningPosition.Y, token);
-                                await LowerShootingHeadAndZAsync(fasteningPosition.Z, token);
+                                await MoveZThenLowerShootingHeadAsync(fasteningPosition.Z, token);
                             }
                             break;
                         }
@@ -773,7 +773,7 @@ public sealed class BoltFasteningStation : AutoUnit
                                 feedStartZ = _motion.Position.Z;
                             async Task ApproachAsync(CancellationToken approachToken)
                             {
-                                await LowerShootingHeadAndZAsync(fasteningPosition.Z, approachToken);
+                                await MoveZThenLowerShootingHeadAsync(fasteningPosition.Z, approachToken);
                                 await Io.WaitForInputAsync(InputIo.ShootingHeadVacuumDetected,
                                     true, approachToken, requireCurrent: true);
                                 approachToken.ThrowIfCancellationRequested();
@@ -1498,32 +1498,17 @@ public sealed class BoltFasteningStation : AutoUnit
         return _motion.JogAsync(axis, velocity, cancellationToken);
     }
 
-    private async Task LowerShootingHeadAndZAsync(double z, CancellationToken cancellationToken)
+    private async Task MoveZThenLowerShootingHeadAsync(double z, CancellationToken cancellationToken)
     {
         EnsureCanMoveHorizontal(cancellationToken);
         var started = Stopwatch.GetTimestamp();
-        using var descent = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        var moving = MoveZAsync(z, descent.Token);
-        if (moving.IsCompleted)
-            await moving;
+        await MoveZAsync(z, cancellationToken);
         var headStarted = Stopwatch.GetTimestamp();
-
-        var lowering = SetHeadDownAsync(FasteningHead.Shooting, true, descent.Token);
-
-        var first = await Task.WhenAny(moving, lowering);
-        var firstFinished = Stopwatch.GetTimestamp();
-        if (!first.IsCompletedSuccessfully)
-            descent.Cancel();
-        await WaitForBothAsync(moving, lowering);
-
-        var finished = Stopwatch.GetTimestamp();
+        await SetHeadDownAsync(FasteningHead.Shooting, true, cancellationToken);
         _log?.LogInformation(
-            "Bolt timing {Bolt}: fastening Z={Z}, parallel shooting head DOWN complete, elapsed={ElapsedMs:F1} ms; "
-                + "Z move={ZMs:F1} ms, head DOWN={HeadMs:F1} ms, head wait after Z={HeadWaitMs:F1} ms.",
-            ActiveBolt?.Id, z, Stopwatch.GetElapsedTime(started, finished).TotalMilliseconds,
-            Stopwatch.GetElapsedTime(started, first == moving ? firstFinished : finished).TotalMilliseconds,
-            Stopwatch.GetElapsedTime(headStarted, first == lowering ? firstFinished : finished).TotalMilliseconds,
-            first == moving ? Stopwatch.GetElapsedTime(firstFinished, finished).TotalMilliseconds : 0);
+            "Bolt timing {Bolt}: fastening Z={Z} in {ZMs:F1} ms, then shooting head DOWN in {HeadMs:F1} ms.",
+            ActiveBolt?.Id, z, Stopwatch.GetElapsedTime(started, headStarted).TotalMilliseconds,
+            Stopwatch.GetElapsedTime(headStarted).TotalMilliseconds);
     }
 
     private async Task MoveWithHeadDownAsync(

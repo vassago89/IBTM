@@ -31,17 +31,17 @@ public sealed class BoltFasteningTests
     [InlineData(false, true)]
     [InlineData(false, false, false, true)]
     public async Task ShootingFinalStartsOnceAndChecksVacuumBeforeBoltFeed(
-        bool vacuumDetected, bool dryRun, bool zFirst = false, bool earlyCompletion = false)
+        bool vacuumDetected, bool dryRun, bool withoutFeed = false, bool earlyCompletion = false)
     {
         var settings = new BoltFasteningSettings
         {
             MonitorTorqueCurves = false,
             StopZFeedOnCompletion = !earlyCompletion,
-            ShootingArrivalDelaySeconds = zFirst ? 0.3 : 0,
+            ShootingArrivalDelaySeconds = withoutFeed ? 0.3 : 0,
             DryRunMilliseconds = 30,
             SafeZ = 3,
             ShootingHead = new() { FasteningZ = 12 },
-            Motion = new() { HorizontalSpeed = 20_000, ZSpeed = earlyCompletion ? 15 : zFirst ? 20_000 : 100 },
+            Motion = new() { HorizontalSpeed = 20_000, ZSpeed = earlyCompletion ? 15 : 100 },
         };
         var units = new UnitSettings { ShootingBoltFeeder = !dryRun };
         var io = new VirtualIoService(Outputs(new BoltFasteningHardwareSettings(), new BoltFasteningStationHardwareSettings()),
@@ -57,7 +57,7 @@ public sealed class BoltFasteningTests
             new(), 1, "Shooting", 115200);
         var pickup = CreateAdcHead(pickupBus, io, FasteningHead.Pickup, new(), 1, "Pickup", 115200);
         var bolt = Bolt(1, FasteningHead.Shooting, 20, 30);
-        bolt.FeedDistance = dryRun || zFirst ? 0 : 1;
+        bolt.FeedDistance = dryRun || withoutFeed ? 0 : 1;
         bolt.FeedSeconds = 0.15;
         var work = VirtualTestSupport.CreateFasteningBackup(io);
         var station = new BoltFasteningStation(shooting, pickup, io, motion, new(motion), settings, work,
@@ -89,12 +89,12 @@ public sealed class BoltFasteningTests
                         settings.ShootingArrivalDelaySeconds - 0.02, double.MaxValue);
                 }
                 Assert.Equal((20d, 30d), (motion.Position.X, motion.Position.Y));
-                Assert.False(motion.IsMovingHorizontal);
-                Assert.True(motion.IsMoving);
-                Assert.True(motion.Position.Z < settings.ShootingHead.FasteningZ);
+                Assert.True(zArrived);
+                Assert.False(motion.IsMoving);
+                Assert.Equal(settings.ShootingHead.FasteningZ, motion.Position.Z);
                 Assert.False(io.GetInput(InputIo.ShootingHeadVacuumDetected));
                 Assert.Equal(!dryRun, io.GetOutput(OutputIo.ShootingBoltStart));
-                if (!zFirst)
+                if (!withoutFeed)
                     io.SetInputs((InputIo.ShootingHeadUp, false), (InputIo.ShootingHeadDown, true));
             }
             if (output == OutputIo.ShootingBoltStart && on)
@@ -108,7 +108,11 @@ public sealed class BoltFasteningTests
         io.InputChanged += (input, on) =>
         {
             if (input == InputIo.ShootingHeadDown && on && !dryRun)
+            {
                 io.SetInput(InputIo.ShootingHeadVacuumDetected, vacuumDetected);
+                if (withoutFeed && vacuumDetected)
+                    shootingBus.SuppressCompletion = false;
+            }
         };
         motion.PositionChanged += (x, y, z) =>
         {
@@ -120,10 +124,10 @@ public sealed class BoltFasteningTests
                 if (z == settings.ShootingHead.FasteningZ + bolt.FeedDistance)
                     shootingBus.SuppressCompletion = false;
             }
-            if (!headLowered || zArrived || z != settings.ShootingHead.FasteningZ)
+            if (zArrived || z != settings.ShootingHead.FasteningZ)
                 return;
             zArrived = true;
-            Assert.Equal(!zFirst, io.GetInput(InputIo.ShootingHeadDown));
+            Assert.False(io.GetOutput(OutputIo.ShootingHeadDown));
             Assert.Equal(!dryRun, io.GetOutput(OutputIo.ShootingBoltStart));
         };
         using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(5));
@@ -136,6 +140,7 @@ public sealed class BoltFasteningTests
             Assert.Equal((ushort)AdcEventStatus.FasteningOk, result.Controller?.StatusCode);
             Assert.Equal(0d, result.ZFeedDistance);
             Assert.False(zArrived);
+            Assert.False(headLowered);
             Assert.False(motion.IsMoving);
             Assert.False(work.Completed);
         }
@@ -151,11 +156,6 @@ public sealed class BoltFasteningTests
         }
         else
         {
-            if (zFirst)
-            {
-                await WaitUntilAsync(() => zArrived && io.GetInput(InputIo.ShootingHeadVacuumDetected));
-                shootingBus.SuppressCompletion = false;
-            }
             await run;
             Assert.True(headLowered);
             Assert.True(work.Completed);
@@ -3374,7 +3374,7 @@ public sealed class BoltFasteningTests
             ShootingPreliminaryZ = 12,
             FirstFasteningHead = FasteningHead.Pickup,
             ShootingHead = new() { FasteningZ = 12 },
-            Motion = new() { HorizontalSpeed = 20_000, ZSpeed = boltHead == FasteningHead.Shooting ? 1 : 20_000 },
+            Motion = new() { HorizontalSpeed = 20_000, ZSpeed = 20_000 },
         };
         var io = new VirtualIoService(Outputs(new BoltFasteningHardwareSettings(), new BoltFasteningStationHardwareSettings()),
             new() { TimeoutMilliseconds = 1_000 });
@@ -3430,7 +3430,7 @@ public sealed class BoltFasteningTests
         Assert.False(motion.IsMoving);
         Assert.False(work.Completed);
         if (boltHead == FasteningHead.Shooting)
-            Assert.True(motion.Position.Z < settings.ShootingHead.FasteningZ);
+            Assert.Equal(settings.ShootingHead.FasteningZ, motion.Position.Z);
         if (final)
             Assert.Same(preliminary, assembly.PickupBoltResults[bolt.Id]);
         else
