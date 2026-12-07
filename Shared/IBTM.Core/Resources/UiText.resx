@@ -4511,8 +4511,8 @@ Supply: PCB 1, travel Z</value>
   <data name="close hik camera" xml:space="preserve">
     <value>Close Hik camera</value>
   </data>
-  <data name="pcb fastening ended before z descent, head down and vacuum confirmation completed." xml:space="preserve">
-    <value>PCB fastening ended before Z descent, head down and vacuum confirmation completed.</value>
+  <data name="fastening ended before z descent and head down completed." xml:space="preserve">
+    <value>Fastening ended before Z descent and head down completed.</value>
   </data>
   <data name="search area · binary" xml:space="preserve"><value>Search area · binary</value></data>
   <data name="readings per point" xml:space="preserve"><value>Readings per point</value></data>
