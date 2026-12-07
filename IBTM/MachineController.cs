@@ -644,51 +644,55 @@ public sealed class MachineController : INotifyPropertyChanged
         }
     }
 
-    public IReadOnlyDictionary<StartArea, StartCheckState> StartChecks
+    public IReadOnlyDictionary<StartArea, StartCheckState> StartChecks =>
+        Enum.GetValues<StartArea>().ToDictionary(area => area, GetStartCheck);
+
+    internal StartCheckState GetStartCheck(StartArea area)
     {
-        get
+        var enabled = area switch
         {
-            var checks = new Dictionary<StartArea, StartCheckState>();
-            foreach (var area in Enum.GetValues<StartArea>())
-            {
-                var enabled = area switch
-                {
-                    StartArea.Supply => _units.PcbSupply,
-                    StartArea.Placement or StartArea.Station1 => _units.PcbPlacement,
-                    StartArea.PickupHead or StartArea.ShootingHead or StartArea.Station2 => _units.BoltFastening,
-                    StartArea.Station3 => _units.Inspection,
-                    _ => throw new ArgumentOutOfRangeException(nameof(area)),
-                };
-                checks[area] = !enabled ? StartCheckState.Disabled
-                    : !_io.IsReady ? StartCheckState.Unknown
-                    : area switch
-                    {
-                        // An open Supply gripper can see a PCB below without holding it.
-                        StartArea.Supply => !_io.GetInput(InputIo.PcbSupplyPcbDetected)
-                            || _pcbSupply.Gripper == PcbSupplyCylinderState.Backward
-                            ? StartCheckState.Empty
-                            : _pcbSupply.IsHandoffRestartAllowed
-                                ? StartCheckState.HandoffReady : StartCheckState.MaterialRemaining,
-                        StartArea.Placement => _io.GetInput(InputIo.PcbPlacementVacuumDetected)
-                            ? StartCheckState.MaterialRemaining : StartCheckState.Empty,
-                        StartArea.PickupHead => StartCheckState.Ready,
-                        StartArea.ShootingHead => _io.GetInput(InputIo.ShootingHeadVacuumDetected)
-                            ? StartCheckState.ReleaseOnStart : StartCheckState.Empty,
-                        StartArea.Station1 => !_pcbPlacement.Station.CarrierPresent ? StartCheckState.Empty
-                            : _pcbPlacement.Station.Completed ? StartCheckState.Completed
-                            : _pcbPlacement.Station.IsRestartAllowed ? StartCheckState.ReworkReady : StartCheckState.UnfinishedCarrier,
-                        StartArea.Station2 => !_fasteningStation.Station.CarrierPresent ? StartCheckState.Empty
-                            : _fasteningStation.Station.Completed ? StartCheckState.Completed
-                            : _fasteningStation.Station.IsRestartAllowed ? StartCheckState.ReworkReady : StartCheckState.UnfinishedCarrier,
-                        StartArea.Station3 => !_inspectionStation.IsTransferPending
-                            && _inspectionStation.Gripper == NgTransferGripperState.Closed ? StartCheckState.NgGripperCheckRequired
-                            : !_inspectionStation.Station.CarrierPresent ? StartCheckState.Empty
-                            : _inspectionStation.Station.Completed ? StartCheckState.Completed
-                            : StartCheckState.ReinspectOnStart,
-                        _ => throw new ArgumentOutOfRangeException(nameof(area)),
-                    };
-            }
-            return checks;
+            StartArea.Supply => _units.PcbSupply,
+            StartArea.Placement or StartArea.Station1 => _units.PcbPlacement,
+            StartArea.PickupHead or StartArea.ShootingHead or StartArea.Station2 => _units.BoltFastening,
+            StartArea.Station3 => _units.Inspection,
+            _ => throw new ArgumentOutOfRangeException(nameof(area)),
+        };
+        if (!enabled)
+            return StartCheckState.Disabled;
+        if (!_io.IsReady)
+            return StartCheckState.Unknown;
+
+        switch (area)
+        {
+            case StartArea.Supply:
+                // An open Supply gripper can see a PCB below without holding it.
+                if (!_io.GetInput(InputIo.PcbSupplyPcbDetected) || _pcbSupply.Gripper == PcbSupplyCylinderState.Backward)
+                    return StartCheckState.Empty;
+                return _pcbSupply.IsHandoffRestartAllowed ? StartCheckState.HandoffReady : StartCheckState.MaterialRemaining;
+            case StartArea.Placement:
+                return _io.GetInput(InputIo.PcbPlacementVacuumDetected) ? StartCheckState.MaterialRemaining : StartCheckState.Empty;
+            case StartArea.PickupHead:
+                return !_state.AutomaticRunning && _io.GetInput(InputIo.PickupHeadVacuumDetected)
+                    && !_fasteningStation.IsPickupBoltReuseAllowed(
+                        _fasteningStation.Station.IsRestartAllowed ? null : RemainingFasteningBolts)
+                    ? StartCheckState.MaterialRemaining : StartCheckState.Ready;
+            case StartArea.ShootingHead:
+                return _io.GetInput(InputIo.ShootingHeadVacuumDetected) ? StartCheckState.ReleaseOnStart : StartCheckState.Empty;
+            case StartArea.Station1 or StartArea.Station2:
+                var station = area == StartArea.Station1 ? _pcbPlacement.Station : _fasteningStation.Station;
+                if (!station.CarrierPresent)
+                    return StartCheckState.Empty;
+                if (station.Completed)
+                    return StartCheckState.Completed;
+                return station.IsRestartAllowed ? StartCheckState.ReworkReady : StartCheckState.UnfinishedCarrier;
+            case StartArea.Station3:
+                if (!_inspectionStation.IsTransferPending && _inspectionStation.Gripper == NgTransferGripperState.Closed)
+                    return StartCheckState.NgGripperCheckRequired;
+                if (!_inspectionStation.Station.CarrierPresent)
+                    return StartCheckState.Empty;
+                return _inspectionStation.Station.Completed ? StartCheckState.Completed : StartCheckState.ReinspectOnStart;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(area));
         }
     }
 
@@ -784,7 +788,7 @@ public sealed class MachineController : INotifyPropertyChanged
                 {
                     RecordedAt = DateTimeOffset.Now,
                     Stage = BoltFasteningStage.Preliminary,
-                    ToolHead = FasteningHead.Shooting,
+                    ToolHead = FasteningHead.Pickup,
                 };
                 break;
             case BoltWorkAction.Complete:
@@ -896,13 +900,28 @@ public sealed class MachineController : INotifyPropertyChanged
             yield return StartBlockReason.NoUnitEnabled;
     }
 
+    private Guid[] RemainingFasteningBolts
+    {
+        get
+        {
+            var station = _fasteningStation.Station;
+            return _recipes.Current.Pcb.GetFasteningPoints(_fasteningSettings.FirstFasteningHead)
+                .Where(bolt => station.IsHeatSinkPresent(bolt.HeatSink))
+                .Where(bolt =>
+                {
+                    var assembly = station.Assemblies.FirstOrDefault(item => item.HeatSink == bolt.HeatSink);
+                    return (assembly?.ShootingBoltResults.GetValueOrDefault(bolt.Id)
+                        ?? assembly?.PickupBoltResults.GetValueOrDefault(bolt.Id)) is not { IsComplete: true };
+                }).Select(bolt => bolt.Id).ToArray();
+        }
+    }
+
     public bool IsFasteningResumeAllowed(BackupPlateStation.Job job)
     {
         return _units.BoltFastening
             && ReferenceEquals(job, _fasteningStation.Station.CurrentJob)
             && _fasteningStation.Station.CarrierSeated && !_fasteningStation.Station.Completed
-            && !_fasteningStation.Station.Assemblies.Any(assembly => assembly.PickupBoltResults.Values
-                .Concat(assembly.ShootingBoltResults.Values).Any(result => result.Source == BoltResultSource.Interrupted));
+            && !_fasteningStation.Station.Assemblies.Any(assembly => assembly.IsFasteningInterrupted);
     }
 
     public async Task StartAsync(
@@ -1193,14 +1212,7 @@ public sealed class MachineController : INotifyPropertyChanged
                 if (resumeFastening is not null)
                 {
                     _fasteningStation.Station.RequireCurrentJob(resumeFastening);
-                    remainingBolts = _recipes.Current.Pcb.GetFasteningPoints(_fasteningSettings.FirstFasteningHead)
-                        .Where(bolt => _fasteningStation.Station.IsHeatSinkPresent(bolt.HeatSink))
-                        .Where(bolt =>
-                        {
-                            var assembly = _fasteningStation.Station.GetAssembly(resumeFastening, bolt.HeatSink);
-                            return (assembly.ShootingBoltResults.GetValueOrDefault(bolt.Id)
-                                ?? assembly.PickupBoltResults.GetValueOrDefault(bolt.Id)) is not { IsComplete: true };
-                        }).Select(bolt => bolt.Id).ToArray();
+                    remainingBolts = RemainingFasteningBolts;
                     _log?.LogInformation("Operator confirmed fastening resume: job={Job}, remaining={Count}.",
                         resumeFastening.Id, remainingBolts.Length);
                 }
@@ -2682,10 +2694,15 @@ public sealed class MachineController : INotifyPropertyChanged
 
     internal bool IsSetTeachingOutputAllowed(IoOutputStatus output)
     {
-        return IsTeachingOutputSupported(output.Signal)
-            && _state.SetupEnabled
-            && (output.Signal != OutputIo.PcbSupplyRotate
-                || IsSetupMotionReady(MotionGroup.PcbSupply, live: false) && _pcbSupply.IsTeachingRotationAllowed);
+        if (!IsTeachingOutputSupported(output.Signal) || !_state.SetupEnabled)
+            return false;
+        return output.Signal switch
+        {
+            OutputIo.PcbSupplyRotate => IsSetupMotionReady(MotionGroup.PcbSupply, live: false) && _pcbSupply.IsTeachingRotationAllowed,
+            OutputIo.InspectionProbeDown => output.IsOn == true || output.IsOn == false
+                && _state.GetMotionStatus(MotionGroup.InspectionGantry).Axes.Values.All(axis => MotionServiceBase.IsReadyAndStopped(axis.State)),
+            _ => true,
+        };
     }
 
     internal async Task SetTeachingOutputAsync(

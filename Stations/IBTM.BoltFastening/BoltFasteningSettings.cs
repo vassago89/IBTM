@@ -10,7 +10,6 @@ public sealed class BoltFasteningSettings : Setting
     public BoltFasteningSettings()
     {
         Motion = new();
-        PickupPosition = new();
         ShootingHead = new();
         PickupHead = new();
         StopZFeedOnCompletion = true;
@@ -65,7 +64,7 @@ public sealed class BoltFasteningSettings : Setting
         }
     } = 1;
     [JsonPropertyName("PickupFinalPreset")]
-    public ushort ShootingIpmPreset
+    public ushort PickupPreliminaryPreset
     {
         get;
         set
@@ -87,7 +86,8 @@ public sealed class BoltFasteningSettings : Setting
         }
     } = 1;
 
-    public int ShootingIpmStartDelayMilliseconds
+    [JsonPropertyName("ShootingIpmStartDelayMilliseconds")]
+    public int PickupPreliminaryStartDelayMilliseconds
     {
         get;
         set
@@ -115,7 +115,6 @@ public sealed class BoltFasteningSettings : Setting
         }
     }
 
-    public bool IpmRetighteningEnabled { get; set; }
     public bool MonitorTorqueCurves { get; set; }
     public AdcTorqueCurveSampling TorqueCurveSampling
     {
@@ -191,7 +190,7 @@ public sealed class BoltFasteningSettings : Setting
         }
     } = 3.0;
     public double SafeZ { get; set; }
-    public double? ShootingPreliminaryZ
+    public double? PickupPreliminaryZ
     {
         get;
         set
@@ -201,34 +200,28 @@ public sealed class BoltFasteningSettings : Setting
             field = value;
         }
     }
-    public AxisPosition PickupPosition { get; set; }
+    [JsonPropertyName("PickupHeadFeederPosition")]
+    public AxisPosition? PickupPosition { get; set; }
     public BoltHeadSettings ShootingHead { get; set; }
     public BoltHeadSettings PickupHead { get; set; }
 
     public AxisPosition GetBoltPosition(BoltPoint bolt, bool preliminary = false)
     {
-        if (preliminary)
-        {
-            if (bolt.PreliminaryFasteningPosition is not { } position
-                || !double.IsFinite(position.X) || !double.IsFinite(position.Y))
-                throw new InvalidOperationException(UiText.Format($"Teach shooting preliminary XY for {bolt.HeatSink}, bolt {bolt.Id} before moving."));
-            if (ShootingPreliminaryZ is not { } z)
-                throw new InvalidOperationException(UiText.Get("Teach shooting IPM preliminary Z before moving."));
-            return new() { X = position.X, Y = position.Y, Z = z + bolt.PreliminaryFasteningZOffset };
-        }
         if (!bolt.IsFasteningPositionDefined)
             throw new InvalidOperationException(UiText.Format($"Record fastening XY for {bolt.HeatSink}, bolt {bolt.Id} before moving."));
-        var head = bolt.Head switch
+        var z = bolt.Head switch
         {
-            FasteningHead.Shooting => ShootingHead,
-            FasteningHead.Pickup => PickupHead,
+            FasteningHead.Shooting => ShootingHead.FasteningZ,
+            FasteningHead.Pickup when preliminary => PickupPreliminaryZ
+                ?? throw new InvalidOperationException(UiText.Get("Teach pickup IPM preliminary Z before moving.")),
+            FasteningHead.Pickup => PickupHead.FasteningZ,
             _ => throw new ArgumentOutOfRangeException(nameof(bolt.Head)),
         };
         return new()
         {
             X = bolt.FasteningX!.Value,
             Y = bolt.FasteningY!.Value,
-            Z = head.FasteningZ + bolt.FasteningZOffset,
+            Z = z,
         };
     }
 }

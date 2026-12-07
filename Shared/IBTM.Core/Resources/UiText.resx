@@ -229,7 +229,7 @@ Operation failed Check controller status</value>
     <value>Name</value>
   </data>
   <data name="bolt pickup (feeder)" xml:space="preserve">
-    <value>Bolt Pickup (Feeder)</value>
+    <value>IPM bolt pickup at feeder</value>
   </data>
   <data name="bolt results" xml:space="preserve">
     <value>Bolt results</value>
@@ -334,7 +334,7 @@ Operation failed Check controller status</value>
     <value>Clipboard is unavailable: {0}</value>
   </data>
   <data name="close doors" xml:space="preserve">
-    <value>Doors open</value>
+    <value>Close doors</value>
   </data>
   <data name="close doors, then press reset" xml:space="preserve">
     <value>Close doors, then press RESET</value>
@@ -1506,8 +1506,10 @@ Operation failed Check controller status</value>
   <data name="pickup head down" xml:space="preserve">
     <value>Pickup Head Down</value>
   </data>
+  <data name="pickup ipm preliminary z" xml:space="preserve"><value>Pickup IPM pre-tightening start Z</value></data>
+  <data name="teach pickup ipm preliminary z before moving." xml:space="preserve"><value>Teach the pickup IPM pre-tightening start Z.</value></data>
   <data name="pickup ipm final z" xml:space="preserve">
-    <value>Pickup IPM final Z</value>
+    <value>Pickup IPM final tightening start Z</value>
   </data>
   <data name="pickup head up" xml:space="preserve">
     <value>Pickup Head Up</value>
@@ -1857,8 +1859,8 @@ Operation failed Check controller status</value>
   <data name="rx starts with the tx frame; {0} byte(s) follow it." xml:space="preserve">
     <value>RX starts with the TX frame; {0} byte(s) follow it</value>
   </data>
-  <data name="safe z → raise pickup head" xml:space="preserve">
-    <value>Safe height → Raise head</value>
+  <data name="return from pickup" xml:space="preserve">
+    <value>Return from pickup</value>
   </data>
   <data name="safety" xml:space="preserve">
     <value>Safety</value>
@@ -2023,7 +2025,7 @@ Operation failed Check controller status</value>
     <value>Shooting Head Down</value>
   </data>
   <data name="shooting pcb final z" xml:space="preserve">
-    <value>Shooting PCB final Z</value>
+    <value>Shooting PCB final tightening start Z</value>
   </data>
   <data name="shooting head up" xml:space="preserve">
     <value>Shooting Head Up</value>
@@ -2036,9 +2038,6 @@ Operation failed Check controller status</value>
   </data>
   <data name="shooting tube bolt detected" xml:space="preserve">
     <value>Shooting Tube Bolt Detected</value>
-  </data>
-  <data name="shooting vacuum" xml:space="preserve">
-    <value>Shooting vacuum</value>
   </data>
   <data name="shutdown could not be completed.&#10;" xml:space="preserve">
     <value>Shutdown incomplete
@@ -2451,9 +2450,6 @@ Speed   Configured axis speed</value>
   <data name="z accel / decel: blank = x / y" xml:space="preserve">
     <value>Z accel / decel: blank uses X/Y values</value>
   </data>
-  <data name="fastening start offset (mm)" xml:space="preserve">
-    <value>Fastening start offset (mm)</value>
-  </data>
   <data name="z → common safe z" xml:space="preserve">
     <value>Z → Safe height</value>
   </data>
@@ -2474,14 +2470,11 @@ Speed   Configured axis speed</value>
 
 {1}</value>
   </data>
-  <data name="{0} fastening · {1}" xml:space="preserve">
-    <value>{0} Fastening {1}</value>
+  <data name="{0} · shared xy for pre-tightening and final tightening" xml:space="preserve">
+    <value>{0} · Shared XY for pre-tightening and final tightening</value>
   </data>
   <data name="{0} images" xml:space="preserve">
     <value>{0} images</value>
-  </data>
-  <data name="{0} inspection" xml:space="preserve">
-    <value>{0} Inspection</value>
   </data>
   <data name="{0} items" xml:space="preserve">
     <value>{0} items</value>
@@ -2954,9 +2947,6 @@ Speed   Configured axis speed</value>
   <data name="check s2 before resuming fastening." xml:space="preserve">
     <value>Check S2 before resuming</value>
   </data>
-  <data name="i checked the carrier and bolts. resume unfinished fastening." xml:space="preserve">
-    <value>Carrier and bolts checked</value>
-  </data>
   <data name="count reset failed: {0}" xml:space="preserve">
     <value>Count reset failed: {0}</value>
   </data>
@@ -3013,9 +3003,6 @@ COMPLETE: finish</value>
   <data name="motion refresh interval (ms, all units)" xml:space="preserve">
     <value>Refresh interval (ms)</value>
   </data>
-  <data name="1-stage fastening" xml:space="preserve">
-    <value>1-stage fastening</value>
-  </data>
   <data name="pre-tightening" xml:space="preserve">
     <value>Pre-tightening</value>
   </data>
@@ -3032,7 +3019,7 @@ COMPLETE: finish</value>
   <data name="final tightening complete" xml:space="preserve"><value>Final tightening complete</value></data>
   <data name="pre-tightening cannot be marked complete for this bolt." xml:space="preserve"><value>Pre-tightening cannot be marked complete for this bolt</value></data>
   <data name="remaining bolts: {0}" xml:space="preserve">
-    <value>Remaining bolts: {0}</value>
+    <value>Bolts remaining in total: {0}</value>
   </data>
   <data name="pre-tightening ng: skip final tightening" xml:space="preserve">
     <value>Pre-tightening NG: skip final tightening</value>
@@ -3108,12 +3095,6 @@ COMPLETE: finish</value>
   </data>
   <data name="wait for the current operation to finish." xml:space="preserve">
     <value>Operation in progress</value>
-  </data>
-  <data name="review the current carrier and recipe targets, then select reset." xml:space="preserve">
-    <value>Check carrier and recipe, then reset</value>
-  </data>
-  <data name="s2 carrier is not detected. check the actual carrier, then select reset." xml:space="preserve">
-    <value>S2 carrier not detected verify carrier, then RESET</value>
   </data>
   <data name="review unfinished carriers before starting" xml:space="preserve">
     <value>Review unfinished carriers</value>
@@ -3211,9 +3192,6 @@ COMPLETE: finish</value>
   <data name="head order" xml:space="preserve">
     <value>Head order</value>
   </data>
-  <data name="final tightening position is not ready." xml:space="preserve">
-    <value>Final tightening position is not ready</value>
-  </data>
   <data name="fastening head or table feedback was lost." xml:space="preserve">
     <value>Fastening head or table feedback was lost</value>
   </data>
@@ -3222,9 +3200,6 @@ COMPLETE: finish</value>
   </data>
   <data name="preset delay must be 0 ms or greater." xml:space="preserve">
     <value>Preset delay must be 0 ms or greater</value>
-  </data>
-  <data name="i checked the carrier and placed pcbs. resume unfinished placement." xml:space="preserve">
-    <value>Carrier and PCBs checked</value>
   </data>
   <data name="release material grip" xml:space="preserve">
     <value>Release material</value>
@@ -3263,20 +3238,15 @@ Supply: PCB 1, travel Z</value>
   <data name="finish or release the ng carrier transfer and confirm the gripper is open before standby." xml:space="preserve">
     <value>Complete NG transfer, or support carrier and open gripper</value>
   </data>
+  <data name="teach the pickup feeder position before moving." xml:space="preserve"><value>Teach the pickup feeder position before moving.</value></data>
   <data name="teach the first shooting bolt before moving fastening to standby." xml:space="preserve">
     <value>Teach the first shooting bolt position before standby</value>
   </data>
   <data name="confirm the selected support or stopper up/down sensors before operating it." xml:space="preserve">
     <value>Check backup and stopper UP/DOWN sensors</value>
   </data>
-  <data name="check the seated s1 carrier and the placement records above. resume requires matching records and the backup plate up." xml:space="preserve">
-    <value>S1 carrier matches records backup UP</value>
-  </data>
   <data name="reverse run time limit 설정 확인" xml:space="preserve">
     <value>Check Reverse run time limit setting</value>
-  </data>
-  <data name="review carrier and records." xml:space="preserve">
-    <value>Check carrier / records</value>
   </data>
   <data name="carrier not detected." xml:space="preserve">
     <value>Carrier not detected</value>
@@ -3298,9 +3268,6 @@ Supply: PCB 1, travel Z</value>
   </data>
   <data name="raise handler / ipm" xml:space="preserve">
     <value>Raise head / IPM</value>
-  </data>
-  <data name="raise pickup head / table" xml:space="preserve">
-    <value>Raise head / table</value>
   </data>
   <data name="raise shooting head" xml:space="preserve">
     <value>Raise head</value>
@@ -3330,9 +3297,8 @@ Supply: PCB 1, travel Z</value>
   <data name="torque curve stop wait (s)" xml:space="preserve"><value>Torque curve stop wait (s)</value></data>
   <data name="total readiness query timeout = entered value × read attempts + status poll interval" xml:space="preserve"><value>Total readiness query timeout = entered value × read attempts + status poll interval</value></data>
   <data name="closes the connection if the sdk does not finish a request. does not change the fixed hcomm response timeout." xml:space="preserve"><value>SDK timeout disconnects HComm response timeout fixed at 1 s</value></data>
-  <data name="final tightening before retightening" xml:space="preserve"><value>Final tightening before retightening</value></data>
+  <data name="final tightening before retightening" xml:space="preserve"><value>First final tightening</value></data>
   <data name="retightening" xml:space="preserve"><value>Retightening</value></data>
-  <data name="retightening pending" xml:space="preserve"><value>Retightening pending</value></data>
   <data name="exclude data matrix from ng" xml:space="preserve"><value>Exclude Data Matrix NG</value></data>
   <data name="excluded from ng" xml:space="preserve"><value>Excluded from NG</value></data>
   <data name="recognized" xml:space="preserve"><value>Recognized</value></data>
@@ -3352,8 +3318,10 @@ Supply: PCB 1, travel Z</value>
   </data>
   <data name="fastening interrupted" xml:space="preserve"><value>Fastening interrupted</value></data>
   <data name="remove the bolt before rework." xml:space="preserve"><value>Remove the bolt before rework</value></data>
-  <data name="removed · rework" xml:space="preserve"><value>Rework</value></data>
+  <data name="removed · rework" xml:space="preserve"><value>Rework after removal</value></data>
   <data name="remove interrupted bolts and confirm rework before starting." xml:space="preserve"><value>Remove interrupted bolts and confirm rework before starting</value></data>
+  <data name="remove the bolt from the pickup head before starting." xml:space="preserve"><value>Remove the bolt from the pickup head before starting</value></data>
+  <data name="pickup vacuum lost before ipm pre-tightening." xml:space="preserve"><value>Pickup vacuum lost before IPM pre-tightening</value></data>
   <data name="station to standby" xml:space="preserve"><value>Standby</value></data>
   <data name="move placement to standby before supply." xml:space="preserve"><value>Move placement to standby before supply</value></data>
   <data name="main controls" xml:space="preserve"><value>Controls</value></data>
@@ -3390,8 +3358,8 @@ Supply: PCB 1, travel Z</value>
   <data name="z feed during fastening" xml:space="preserve">
     <value>Z feed during fastening</value>
   </data>
-  <data name="distance (+mm)" xml:space="preserve">
-    <value>Distance (+mm)</value>
+  <data name="descent (mm)" xml:space="preserve">
+    <value>Descent (mm)</value>
   </data>
   <data name="time (s)" xml:space="preserve">
     <value>Time (s)</value>
@@ -3399,26 +3367,8 @@ Supply: PCB 1, travel Z</value>
   <data name="0 = no movement" xml:space="preserve">
     <value>0 = no movement</value>
   </data>
-  <data name="{0} pickup final tightening" xml:space="preserve">
-    <value>{0} Pickup final tightening</value>
-  </data>
   <data name="z feed distance (mm)" xml:space="preserve">
     <value>Actual Z travel (mm)</value>
-  </data>
-  <data name="shooting pre-tightening" xml:space="preserve">
-    <value>Shooting pre-tightening</value>
-  </data>
-  <data name="{0} shooting pre-tightening" xml:space="preserve">
-    <value>{0} Shooting pre-tightening</value>
-  </data>
-  <data name="pickup final tightening preset" xml:space="preserve">
-    <value>Pickup final tightening preset</value>
-  </data>
-  <data name="shooting ipm preliminary preset" xml:space="preserve">
-    <value>Shooting IPM preliminary preset</value>
-  </data>
-  <data name="shooting pcb final preset" xml:space="preserve">
-    <value>Shooting PCB final preset</value>
   </data>
   <data name="fastening z acceleration (s)" xml:space="preserve">
     <value>Fastening Z acceleration (s)</value>
@@ -3441,7 +3391,6 @@ Supply: PCB 1, travel Z</value>
   <data name="barcode not read" xml:space="preserve"><value>Barcode not read</value></data>
   <data name="placement ipm delay (s)" xml:space="preserve"><value>Placement IPM delay (s)</value></data>
   <data name="transfer &amp; placement" xml:space="preserve"><value>Transfer &amp; placement</value></data>
-  <data name="presets &amp; order" xml:space="preserve"><value>Presets &amp; order</value></data>
   <data name="fastening z feed" xml:space="preserve"><value>Fastening Z feed</value></data>
   <data name="stop z feed when fastening completes" xml:space="preserve"><value>Stop Z feed when fastening completes</value></data>
   <data name="graphs" xml:space="preserve"><value>Graphs</value></data>
@@ -3457,12 +3406,10 @@ Supply: PCB 1, travel Z</value>
   <data name="ipm → pcb" xml:space="preserve">
     <value>IPM → PCB</value>
   </data>
-  <data name="retighten first ipm bolt on each pcb" xml:space="preserve"><value>Retighten first IPM bolt on each PCB</value></data>
-  <data name="shooting ipm preliminary z" xml:space="preserve"><value>Shooting IPM preliminary Z</value></data>
-  <data name="fastening start delay (s)" xml:space="preserve"><value>Fastening start delay (s)</value></data>
-  <data name="shooting ipm preliminary" xml:space="preserve"><value>Shooting IPM preliminary</value></data>
-  <data name="pickup ipm final" xml:space="preserve"><value>Pickup IPM final</value></data>
-  <data name="shooting pcb final" xml:space="preserve"><value>Shooting PCB final</value></data>
+  <data name="start delay (s)" xml:space="preserve"><value>Start delay (s)</value></data>
+  <data name="pickup ipm preliminary" xml:space="preserve"><value>Pickup · IPM pre-tightening</value></data>
+  <data name="pickup ipm final" xml:space="preserve"><value>Pickup · IPM final tightening</value></data>
+  <data name="shooting pcb final" xml:space="preserve"><value>Shooting · PCB final tightening</value></data>
   <data name="status poll interval (s)" xml:space="preserve"><value>Status poll interval (s)</value></data>
   <data name="status poll interval must be greater than 0 s." xml:space="preserve"><value>Status poll interval must be greater than 0 s.</value></data>
   <data name="device" xml:space="preserve">
@@ -3491,7 +3438,6 @@ Supply: PCB 1, travel Z</value>
   <data name="s2 backup did not reach the target height" xml:space="preserve"><value>S2 backup did not reach the target height</value></data>
   <data name="backup height (mm)" xml:space="preserve"><value>Backup height (mm)</value></data>
   <data name="raise fastening heads and pickup table" xml:space="preserve"><value>Raise fastening heads and pickup table</value></data>
-  <data name="move backup to fastening height" xml:space="preserve"><value>Move backup to fastening height</value></data>
   <data name="ip address" xml:space="preserve"><value>IP address</value></data>
   <data name="select a data matrix." xml:space="preserve">
     <value>Select a Data Matrix</value>
@@ -3616,12 +3562,33 @@ Supply: PCB 1, travel Z</value>
   <data name="start blocked" xml:space="preserve"><value>Start conditions</value></data>
   <data name="vacuum releases on start" xml:space="preserve"><value>Vacuum releases on start</value></data>
   <data name="reinspect on start" xml:space="preserve"><value>Reinspect on start</value></data>
-  <data name="supply: pcb held outside the handoff position" xml:space="preserve"><value>Supply · PCB held outside the handoff position</value></data>
-  <data name="placement: pcb vacuum detected" xml:space="preserve"><value>Placement · PCB vacuum detected</value></data>
-  <data name="s3: support the carrier and check the ng gripper" xml:space="preserve"><value>S3 · Support the carrier and check the NG gripper</value></data>
-  <data name="s1: review pcb placement and confirm resume" xml:space="preserve"><value>S1 · Review PCB placement and confirm resume</value></data>
-  <data name="s2: remove interrupted bolts and confirm rework" xml:space="preserve"><value>S2 · Remove interrupted bolts and confirm rework</value></data>
-  <data name="s2: review bolt work and confirm resume" xml:space="preserve"><value>S2 · Review bolt work and confirm resume</value></data>
+  <data name="supply: support the pcb and release the fixer and gripper" xml:space="preserve"><value>Supply · Support the PCB, then select Release fixer / gripper</value></data>
+  <data name="placement: support the pcb and release vacuum" xml:space="preserve"><value>Placement · Support the PCB, then select Release vacuum</value></data>
+  <data name="s2: hold the bolt and switch off the pickup head vacuum pump" xml:space="preserve"><value>S2 · Support the bolt. In Individual I/O, switch off Pickup head vacuum pump if it is ON. Remove the bolt and check that pickup vacuum detection is OFF</value></data>
+  <data name="s3: support the carrier and open the gripper" xml:space="preserve"><value>S3 · Support the carrier, then select Open gripper</value></data>
+  <data name="placement: remove the pcb before homing" xml:space="preserve"><value>Placement · Remove the PCB from the handler before running HOME ALL</value></data>
+  <data name="s1: record placed pcbs or rework all if none are placed" xml:space="preserve"><value>S1 · Mark placed PCBs Complete in Individual review. If none are placed, select Rework all in Overview</value></data>
+  <data name="s1: raise the backup to resume placement" xml:space="preserve"><value>S1 · Select Raise backup to resume placement</value></data>
+  <data name="s1: check the backup position before resuming" xml:space="preserve"><value>S1 · Check the backup position and confirm it is raised</value></data>
+  <data name="s1: check detected heat sinks against the placement record" xml:space="preserve"><value>S1 · Check the detected heat sinks against the placement records in Individual review</value></data>
+  <data name="s1: check placed pcbs and select resume placement" xml:space="preserve"><value>S1 · Check the placed PCBs, then select Resume placement</value></data>
+  <data name="s2 · {0} · {1} interrupted. remove the bolt, then select rework after removal." xml:space="preserve"><value>S2 · {0} · {1} interrupted. Remove the bolt, then select Rework after removal</value></data>
+  <data name="s2 · {0}: interrupted fastening. check heat sink detection." xml:space="preserve"><value>S2 · {0}: fastening interrupted · Check heat sink detection</value></data>
+  <data name="s2 · {0}: interrupted bolt missing from this recipe. check the recipe used for fastening." xml:space="preserve"><value>S2 · {0}: interrupted bolt missing from this recipe. Check the recipe used for fastening</value></data>
+  <data name="s2: move the backup to fastening height to resume" xml:space="preserve"><value>S2 · Select Fastening height to resume fastening</value></data>
+  <data name="s2: check the backup position before resuming" xml:space="preserve"><value>S2 · Check the backup position and confirm fastening height</value></data>
+  <data name="s2: check detected heat sinks and recipe bolts" xml:space="preserve"><value>S2 · Check the detected heat sinks against the bolts in the current recipe</value></data>
+  <data name="s2: no bolts registered for {0}. check the selected recipe." xml:space="preserve"><value>S2 · No bolts registered for {0} · Check the selected recipe and its bolt list</value></data>
+  <data name="s2: check the bolt records and select resume fastening" xml:space="preserve"><value>S2 · Check the bolt records, then select Resume fastening</value></data>
+  <data name="check i/o communication" xml:space="preserve"><value>Check I/O communication</value></data>
+  <data name="e-stop released. press reset." xml:space="preserve"><value>Emergency stop released · Press RESET</value></data>
+  <data name="release the emergency stop when safe" xml:space="preserve"><value>When safe, release the emergency stop</value></data>
+  <data name="doors closed. press reset." xml:space="preserve"><value>Doors closed · Press RESET</value></data>
+  <data name="servo main power is off. press reset on the machine panel." xml:space="preserve"><value>Servo main power off · Press RESET on the machine panel</value></data>
+  <data name="air pressure restored. press reset." xml:space="preserve"><value>Air pressure restored · Press RESET</value></data>
+  <data name="restore air pressure" xml:space="preserve"><value>Restore air pressure</value></data>
+  <data name="resume placement" xml:space="preserve"><value>Resume placement</value></data>
+  <data name="resume fastening" xml:space="preserve"><value>Resume fastening</value></data>
   <data name="a bolt image requires a nonempty guid; use null for data matrix." xml:space="preserve">
     <value>A bolt image requires a nonempty GUID; use null for Data Matrix.</value>
   </data>
@@ -3886,8 +3853,8 @@ Supply: PCB 1, travel Z</value>
   <data name="io bolt presets are 1, 2 and 3." xml:space="preserve">
     <value>IO bolt presets are 1, 2 and 3.</value>
   </data>
-  <data name="ipm bolt {0}, {1}: shooting vacuum not detected after {2} pickup attempts." xml:space="preserve">
-    <value>IPM bolt {0}, {1}: shooting vacuum not detected after {2} pickup attempts.</value>
+  <data name="ipm bolt {0}, {1}: pickup vacuum not detected after {2} pickup attempts." xml:space="preserve">
+    <value>IPM bolt {0}, {1}: pickup vacuum not detected after {2} pickup attempts.</value>
   </data>
   <data name="ipm delay must be non-negative and fit in milliseconds." xml:space="preserve">
     <value>IPM delay must be non-negative and fit in milliseconds.</value>
@@ -4148,9 +4115,6 @@ Supply: PCB 1, travel Z</value>
   <data name="response timeout must be positive." xml:space="preserve">
     <value>Response timeout must be positive.</value>
   </data>
-  <data name="retightening requires the recorded first final-tightening result." xml:space="preserve">
-    <value>Retightening requires the recorded first final-tightening result.</value>
-  </data>
   <data name="retract the ipm support before lowering the placement handler." xml:space="preserve">
     <value>Retract the IPM support before lowering the placement handler.</value>
   </data>
@@ -4247,12 +4211,6 @@ Supply: PCB 1, travel Z</value>
   <data name="teach a fov and roi for {0} data matrix." xml:space="preserve">
     <value>Teach a FOV and ROI for {0} Data Matrix.</value>
   </data>
-  <data name="teach shooting ipm preliminary z before moving." xml:space="preserve">
-    <value>Teach shooting IPM preliminary Z before moving.</value>
-  </data>
-  <data name="teach shooting preliminary xy for {0}, bolt {1} before moving." xml:space="preserve">
-    <value>Teach shooting preliminary XY for {0}, bolt {1} before moving.</value>
-  </data>
   <data name="teach the fastening position of every selected bolt before resuming fastening." xml:space="preserve">
     <value>Teach the fastening position of every selected bolt before resuming fastening.</value>
   </data>
@@ -4279,9 +4237,6 @@ Supply: PCB 1, travel Z</value>
   </data>
   <data name="the placement carrier changed or lost its seated / pcb presence feedback. check the carrier before restarting." xml:space="preserve">
     <value>The placement carrier changed or lost its seated / PCB presence feedback. Check the carrier before restarting.</value>
-  </data>
-  <data name="the previous final-tightening z feed distance was not recorded." xml:space="preserve">
-    <value>The previous final-tightening Z feed distance was not recorded.</value>
   </data>
   <data name="the resumed carrier still has unrecorded bolts." xml:space="preserve">
     <value>The resumed carrier still has unrecorded bolts.</value>
@@ -4360,9 +4315,6 @@ Supply: PCB 1, travel Z</value>
   </data>
   <data name="use a finite ng conveyor stop delay of 0 seconds or more." xml:space="preserve">
     <value>Use a finite NG conveyor stop delay of 0 seconds or more.</value>
-  </data>
-  <data name="use a finite z offset in millimetres." xml:space="preserve">
-    <value>Use a finite Z offset in millimetres.</value>
   </data>
   <data name="use a finite z position in millimetres." xml:space="preserve">
     <value>Use a finite Z position in millimetres.</value>
@@ -4574,4 +4526,9 @@ Supply: PCB 1, travel Z</value>
   <data name="reference point mean {0:0.###} mm" xml:space="preserve"><value>Reference point mean {0:0.###} mm</value></data>
   <data name="record xy and photo" xml:space="preserve"><value>Record XY and photo</value></data>
   <data name="fiducials 1 → 2 → corrected xy (taught x {0:f3}  y {1:f3})" xml:space="preserve"><value>Fiducials 1 → 2 → corrected XY (taught X {0:F3}  Y {1:F3})</value></data>
+  <data name="ipm (pickup head)" xml:space="preserve"><value>IPM (pickup head)</value></data>
+  <data name="pcb (shooting head)" xml:space="preserve"><value>PCB (shooting head)</value></data>
+  <data name="{0} · final tightening xy" xml:space="preserve"><value>{0} · Final tightening XY</value></data>
+  <data name="stop shooting / release vacuum on both heads" xml:space="preserve"><value>Stop shooting / release vacuum on both heads</value></data>
+  <data name="move to final tightening start" xml:space="preserve"><value>Move to final tightening start</value></data>
 </root>

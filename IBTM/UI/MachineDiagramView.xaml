@@ -233,8 +233,7 @@
                                             <ControlTemplate.Triggers>
                                                 <DataTrigger Binding="{Binding Result.Success}" Value="True"><Setter TargetName="Bolt" Property="Stroke" Value="{StaticResource AccentGreenBrush}"/></DataTrigger>
                                                 <DataTrigger Binding="{Binding Result.IsComplete}" Value="False"><Setter TargetName="Bolt" Property="Stroke" Value="{StaticResource AccentAmberBrush}"/></DataTrigger>
-                                                <DataTrigger Binding="{Binding Result.Success}" Value="False"><Setter TargetName="Bolt" Property="Stroke" Value="{StaticResource AccentRedBrush}"/></DataTrigger>
-                                                <DataTrigger Binding="{Binding Result.Source}" Value="{x:Static core:BoltResultSource.DryRun}"><Setter TargetName="Bolt" Property="Stroke" Value="{StaticResource AccentRedBrush}"/></DataTrigger>
+                                                <DataTrigger Binding="{Binding Result.IsNg}" Value="True"><Setter TargetName="Bolt" Property="Stroke" Value="{StaticResource AccentRedBrush}"/></DataTrigger>
                                                 <DataTrigger Binding="{Binding Result.Source}" Value="{x:Static core:BoltResultSource.Interrupted}"><Setter TargetName="Bolt" Property="Stroke" Value="{StaticResource AccentRedBrush}"/></DataTrigger>
                                                 <Trigger Property="IsSelected" Value="True"><Setter TargetName="Ring" Property="Stroke" Value="{StaticResource AccentBlueBrush}"/></Trigger>
                                             </ControlTemplate.Triggers>

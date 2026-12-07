@@ -115,15 +115,26 @@ public sealed class TeachingTests
         {
             var probe = TeachingRows(teaching)[OutputIo.InspectionProbeDown];
             Assert.True(probe.IsSupported);
+            motion.SetServo(MotionAxis.X, false);
+            await WaitUntilAsync(() => !probe.ToggleOutputCommand.CanExecute(null));
+            motion.SetServo(MotionAxis.X, true);
+            await WaitUntilAsync(() => probe.ToggleOutputCommand.CanExecute(null));
             await probe.ToggleOutputCommand.ExecuteAsync(null);
             Assert.True(io.GetInput(InputIo.InspectionProbeDown));
             await Assert.ThrowsAsync<MotionInterlockException>(() => teaching.Inspection.MoveToAsync(new() { X = 9 }));
+            motion.SetServo(MotionAxis.X, false);
+            await WaitUntilAsync(() => probe.Io.IsOn == true && probe.ToggleOutputCommand.CanExecute(null));
             await probe.ToggleOutputCommand.ExecuteAsync(null);
             Assert.True(io.GetInput(InputIo.InspectionProbeUp));
-            Assert.True(teaching.IsJogXAllowed);
+            motion.SetServo(MotionAxis.X, true);
+            await WaitUntilAsync(() => teaching.IsJogXAllowed);
 
             teaching.SelectedPoint = teaching.FilteredPoints.Single(point => point.Position.Target == TeachingTarget.HeightReference2);
             await WaitUntilAsync(() => teaching.MeasureHeightCommand.CanExecute(null));
+            io.SetInputs((InputIo.InspectionBackupPlateUp, true), (InputIo.InspectionBackupPlateDown, false));
+            Assert.False(teaching.MeasureHeightCommand.CanExecute(null));
+            io.SetInputs((InputIo.InspectionBackupPlateUp, false), (InputIo.InspectionBackupPlateDown, true));
+            Assert.True(teaching.MeasureHeightCommand.CanExecute(null));
             await teaching.MeasureHeightCommand.ExecuteAsync(null);
             Assert.Null(teaching.InspectionTestMessage);
             Assert.Contains("9.5", teaching.HeightTestResult);
@@ -237,6 +248,11 @@ public sealed class TeachingTests
             Assert.Null(teaching.SaveError);
             Assert.Equal(7.2, point.Coordinates!.X, 8);
             Assert.Equal(16.8, point.Coordinates.Y, 8);
+            var entries = services.GetRequiredService<ApplicationLog>().Snapshot();
+            Assert.Contains(entries, e => e.Message.Contains("Fiducial detected teaching register/")
+                && e.Message.Contains("image-center delta=(1.200, 0.800) mm"));
+            Assert.Contains(entries, e => e.Message.Contains("Fiducial saved teaching register/")
+                && e.Message.Contains("taught XY=(7.200, 16.800) mm"));
 
             var store = services.GetRequiredService<MachineStore>();
             var saved = store.LoadRecipe(teaching.Recipes.Current.Name).BoltInspection.Fiducials1.First;
@@ -325,7 +341,6 @@ public sealed class TeachingTests
         var bolt = new BoltPoint
         {
             Head = FasteningHead.Pickup, X = 3, Y = 4, FasteningX = 30, FasteningY = 40,
-            PreliminaryFasteningPosition = new() { X = 50, Y = 60 },
         };
         teaching.Recipes.Current.Pcb.BoltPoints.Add(bolt);
         var referenceImage = FiducialTests.CircleImage((100, 100, 14));
@@ -362,6 +377,9 @@ public sealed class TeachingTests
             Assert.Null(teaching.InspectionTestMessage);
             Assert.Contains("+1", teaching.AlignmentTestResult);
             Assert.Contains("+0.5", teaching.AlignmentTestResult);
+            var log = services.GetRequiredService<ApplicationLog>();
+            Assert.Contains(log.Snapshot(), e => e.Message.Contains("Fiducial alignment teaching alignment/")
+                && e.Message.Contains("midpoint delta=(1.000, 0.500) mm"));
             Assert.Equal(4, motion.Position.X, 6);
             Assert.Equal(4.5, motion.Position.Y, 6);
             Assert.True(camera.IsLiveView);
@@ -405,7 +423,6 @@ public sealed class TeachingTests
             Assert.Equal(17d, stored.X!.Value, 6);
             Assert.Equal(27d, stored.Y!.Value, 6);
             Assert.Equal((30d, 40d), (stored.FasteningX, stored.FasteningY));
-            Assert.Equal((50d, 60d), (stored.PreliminaryFasteningPosition!.X, stored.PreliminaryFasteningPosition.Y));
             await teaching.Inspection.MoveToAsync(new() { X = 5, Y = 2 });
             await WaitUntilAsync(() => teaching.IsMoveToPointAllowed);
             await teaching.MoveToPointCommand.ExecuteAsync(null);
@@ -434,6 +451,8 @@ public sealed class TeachingTests
             await teaching.ToggleLiveViewCommand.ExecuteAsync(null);
             await teaching.MoveToPointCommand.ExecuteAsync(null);
             Assert.Contains(UiText.Get("Fiducial 1"), teaching.SaveError);
+            Assert.Contains(log.Snapshot(), e => e.Message.Contains("Fiducial rejected teaching alignment/")
+                && e.Message.Contains("/1:") && e.Level == "WARNING");
             Assert.Equal((0d, 0d), (motion.Position.X, motion.Position.Y));
             Assert.True(camera.IsLiveView);
             await WaitUntilAsync(() => teaching.CameraImage?.PixelWidth == 200);
@@ -868,7 +887,7 @@ public sealed class TeachingTests
     [InlineData(null)]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task TeachingShootingPickupKeepsTableUpThroughXyAndZ(bool? duringDescent)
+    public async Task TeachingPickupLowersOnlyTableAfterFeederXy(bool? duringDescent)
     {
         var settings = FlowSettings();
         settings.Units = EnableOnly(MachineUnit.BoltFastening);
@@ -910,12 +929,12 @@ public sealed class TeachingTests
             {
                 Assert.Equal(MachineAlarm.None, state.Alarm);
                 Assert.True(VirtualTestSupport.IsAt(motion, settings.BoltFastening.PickupPosition));
-                Assert.Equal(StationCylinderState.Up, station.PickupTablePosition);
-                Assert.Equal(StationCylinderState.Down, station.ShootingHeadPosition);
+                Assert.Equal(StationCylinderState.Down, station.PickupTablePosition);
+                Assert.Equal(StationCylinderState.Up, station.PickupHeadPosition);
                 io.SetInput(InputIo.PickupFeederBoltDetected, true);
-                io.SetOutput(OutputIo.ShootingHeadVacuumPump, true);
-                await WaitUntilAsync(() => io.GetInput(InputIo.ShootingHeadVacuumDetected));
-                Assert.False(io.GetOutput(OutputIo.PickupHeadVacuumPump));
+                io.SetOutput(OutputIo.PickupHeadVacuumPump, true);
+                await WaitUntilAsync(() => io.GetInput(InputIo.PickupHeadVacuumDetected));
+                Assert.False(io.GetOutput(OutputIo.ShootingHeadVacuumPump));
                 Assert.False(io.GetOutput(OutputIo.ShootBolt));
             }
             else
@@ -1516,7 +1535,7 @@ public sealed class TeachingTests
     [Theory]
     [InlineData(FasteningHead.Shooting, HeatSinkSlot.HeatSink1, 280, 410, 12)]
     [InlineData(FasteningHead.Pickup, HeatSinkSlot.HeatSink2, -30, 240, 16)]
-    public async Task InspectionRecordedBoltKeepsIndependentFasteningXyAndZOffset(
+    public async Task InspectionRecordedBoltKeepsIndependentFasteningXyAndUsesHeadStartZ(
         FasteningHead head, HeatSinkSlot heatSink, double expectedX, double expectedY, double expectedZ)
     {
         var settings = FlowSettings();
@@ -1546,12 +1565,10 @@ public sealed class TeachingTests
         Assert.NotEqual(Guid.Empty, bolt.Id);
         Assert.Null(bolt.FasteningX);
         Assert.Null(bolt.FasteningY);
-        Assert.Null(bolt.PreliminaryFasteningPosition);
         var saved = services.GetRequiredService<MachineStore>().LoadRecipe(teaching.RecipeEditor.ActiveName);
         var savedBolt = Assert.Single(saved.Pcb.BoltPoints);
         Assert.Null(savedBolt.FasteningX);
         Assert.Null(savedBolt.FasteningY);
-        Assert.Null(savedBolt.PreliminaryFasteningPosition);
         await teaching.AddBoltPointCommand.ExecuteAsync(null);
         var temporaryBolt = teaching.SelectedPoint!.Position.Bolt!;
         Assert.NotEqual(Guid.Empty, temporaryBolt.Id);
@@ -1569,7 +1586,6 @@ public sealed class TeachingTests
         await teaching.TeachCurrentPositionCommand.ExecuteAsync(null);
         Assert.Null(teaching.CameraError);
         Assert.Equal((110d, 220d), (bolt.X, bolt.Y));
-        Assert.Equal(0, bolt.FasteningZOffset);
 
         teaching.SelectedTeachingUnit = HardwareArea.BoltFastening;
 
@@ -1589,20 +1605,6 @@ public sealed class TeachingTests
         Assert.False(teaching.IsAddBoltPointAllowed);
         Assert.False(teaching.IsRemoveBoltPointAllowed);
 
-        if (head == FasteningHead.Pickup)
-        {
-            teaching.SelectedPoint = teaching.FilteredPoints.Single(point => point.Position.Target == TeachingTarget.BoltPreliminaryPosition);
-            Assert.False(teaching.SelectedPoint.Position.HasPosition);
-            Assert.False(teaching.IsMoveToPointAllowed);
-            await fastening.MoveToXYAsync(280, 410);
-            await WaitUntilAsync(() => teaching.IsTeachCurrentPositionAllowed);
-            await teaching.TeachCurrentPositionCommand.ExecuteAsync(null);
-            await WaitUntilAsync(() => teaching.IsMoveToPointAllowed);
-            await teaching.MoveToPointCommand.ExecuteAsync(null);
-            Assert.Equal((280d, 410d, settings.BoltFastening.ShootingPreliminaryZ!.Value), fastening.Motion.Feedback.Position);
-            Assert.Equal(StationCylinderState.Up, fastening.PickupTablePosition);
-            teaching.SelectedPoint = position;
-        }
         await WaitUntilAsync(() => teaching.IsMoveToPointAllowed);
         await teaching.MoveToPointCommand.ExecuteAsync(null);
         Assert.Equal((expectedX, expectedY, expectedZ), fastening.Motion.Feedback.Position);
@@ -1610,46 +1612,13 @@ public sealed class TeachingTests
         expectedX += 0.25;
         expectedY -= 0.5;
         await fastening.MoveToXYAsync(expectedX, expectedY);
-        position.FasteningZOffset = -0.75;
         await WaitUntilAsync(() => teaching.IsTeachCurrentPositionAllowed);
         await teaching.TeachCurrentPositionCommand.ExecuteAsync(null);
         Assert.Equal((110d, 220d), (bolt.X, bolt.Y));
         var headSettings = head == FasteningHead.Pickup
             ? settings.BoltFastening.PickupHead : settings.BoltFastening.ShootingHead;
         Assert.Equal(expectedZ, headSettings.FasteningZ);
-        expectedZ -= 0.75;
         Assert.Equal((expectedX, expectedY, expectedZ), (position.Coordinates!.X, position.Coordinates.Y, position.Coordinates.Z));
-        if (head == FasteningHead.Pickup)
-        {
-            settings.BoltFastening.ShootingPreliminaryZ = null;
-            var preliminary = teaching.FilteredPoints.Single(point => point.Position.Target == TeachingTarget.BoltPreliminaryPosition);
-            Assert.Equal(TeachMode.XYOnly, preliminary.Position.Mode);
-            teaching.SelectedPoint = preliminary;
-            Assert.True(preliminary.Position.HasPosition);
-            Assert.Equal((280d, 410d), (preliminary.Coordinates!.X, preliminary.Coordinates.Y));
-            Assert.False(teaching.IsMoveToPointAllowed);
-            preliminary.FasteningZOffset = 0.25;
-            await WaitUntilAsync(() => teaching.IsTeachCurrentPositionAllowed);
-            await teaching.TeachCurrentPositionCommand.ExecuteAsync(null);
-            Assert.Equal((expectedX, expectedY), (bolt.PreliminaryFasteningPosition!.X, bolt.PreliminaryFasteningPosition.Y));
-            Assert.True(preliminary.Position.HasPosition);
-            Assert.False(teaching.IsMoveToPointAllowed);
-            teaching.SelectedPoint = teaching.FilteredPoints.Single(point => point.Position.Target == TeachingTarget.ShootingHeadPreliminaryZ);
-            await fastening.MoveZAsync(expectedZ + 2);
-            await WaitUntilAsync(() => teaching.IsTeachCurrentPositionAllowed);
-            await teaching.TeachCurrentPositionCommand.ExecuteAsync(null);
-            Assert.Equal(expectedZ + 2, services.GetRequiredService<MachineStore>()
-                .LoadSettings().Get<BoltFasteningSettings>().ShootingPreliminaryZ);
-            teaching.SelectedPoint = preliminary;
-            Assert.Equal((expectedX, expectedY, expectedZ + 2.25),
-                (preliminary.MovePosition.X, preliminary.MovePosition.Y, preliminary.MovePosition.Z));
-            await WaitUntilAsync(() => teaching.IsMoveToPointAllowed);
-            await teaching.MoveToPointCommand.ExecuteAsync(null);
-            Assert.Equal((expectedX, expectedY, expectedZ + 2.25), fastening.Motion.Feedback.Position);
-            Assert.True(fastening.PickupTablePosition == StationCylinderState.Up,
-                $"Target={teaching.SelectedPoint?.Position.Target}, error={teaching.SaveError}, alarm={services.GetRequiredService<MachineState>().AlarmDetail}");
-            teaching.SelectedPoint = position;
-        }
         await teaching.SaveCommand.ExecuteAsync(null);
         Assert.Null(teaching.SaveError);
         Assert.Null(teaching.RecipeEditor.Error);
@@ -1682,7 +1651,6 @@ public sealed class TeachingTests
         teaching.SelectedTeachingUnit = HardwareArea.InspectionGantry;
         teaching.CarrierImages = await services.GetRequiredService<InspectionImageLoader>().LoadRecipeAsync(recipes.Current);
         var previousImage = RecordedImage(teaching);
-        var previousPreliminary = JsonSerializer.Serialize(teaching.SelectedPoint!.Position.Bolt!.PreliminaryFasteningPosition);
         await teaching.Inspection.MoveToAsync(new() { X = 120, Y = 230 });
         await WaitUntilAsync(() => teaching.IsTeachCurrentPositionAllowed);
         await teaching.TeachCurrentPositionCommand.ExecuteAsync(null);
@@ -1691,8 +1659,6 @@ public sealed class TeachingTests
         var rerecorded = teaching.SelectedPoint!.Position.Bolt!;
         Assert.Equal((110d, 220d), (rerecorded.X, rerecorded.Y));
         Assert.Equal((expectedX, expectedY), (rerecorded.FasteningX, rerecorded.FasteningY));
-        Assert.Equal(-0.75, rerecorded.FasteningZOffset);
-        Assert.Equal(previousPreliminary, JsonSerializer.Serialize(rerecorded.PreliminaryFasteningPosition));
         await recipes.LoadAsync(teaching.RecipeEditor.ActiveName);
         teaching.SelectedPcb = heatSink;
         teaching.SelectedTeachingUnit = HardwareArea.BoltFastening;
@@ -1865,7 +1831,6 @@ public sealed class TeachingTests
         var bolt = teaching.SelectedPoint!.Position.Bolt;
         var originalBoltPosition = (bolt?.X, bolt?.Y);
         var originalFasteningPosition = (bolt?.FasteningX, bolt?.FasteningY);
-        var originalPreliminaryPosition = JsonSerializer.Serialize(bolt?.PreliminaryFasteningPosition);
         await teaching.Inspection.MoveToAsync(new() { X = 41, Y = 53 });
         var recipeBeforePreview = JsonSerializer.Serialize(teaching.Recipes.Current);
         teaching.LiveLightLevel = 67;
@@ -1883,7 +1848,6 @@ public sealed class TeachingTests
         Assert.Equal((17d, 29d), (teaching.SelectedPoint!.Coordinates!.X, teaching.SelectedPoint.Coordinates.Y));
         Assert.Equal(originalBoltPosition, (bolt?.X, bolt?.Y));
         Assert.Equal(originalFasteningPosition, (bolt?.FasteningX, bolt?.FasteningY));
-        Assert.Equal(originalPreliminaryPosition, JsonSerializer.Serialize(bolt?.PreliminaryFasteningPosition));
         Assert.Equal(region, captured.Metadata.Region);
         await teaching.ToggleLiveViewCommand.ExecuteAsync(null);
         Assert.Same(captured.Image, teaching.CameraImage);
@@ -1907,6 +1871,40 @@ public sealed class TeachingTests
     }
 
     [Fact]
+    public async Task CaptureAddsMissingReferenceImageToAnAlreadyTaughtBolt()
+    {
+        var settings = FlowSettings();
+        settings.Units = EnableOnly(MachineUnit.Inspection);
+        await using var services = CreateServices(settings);
+        var machine = services.GetRequiredService<MachineController>();
+        var recipe = services.GetRequiredService<RecipeManager>().Current;
+        var bolt = new BoltPoint { X = 17, Y = 29, FasteningX = 70, FasteningY = 80 };
+        recipe.Pcb.BoltPoints.Add(bolt);
+        var teaching = services.GetRequiredService<TeachingViewModel>();
+        await machine.InitializeAsync();
+        try
+        {
+            await machine.HomeAsync(CancellationToken.None);
+            teaching.Activate();
+            teaching.SelectedPoint = teaching.FilteredPoints.Single(point => point.Position.Bolt == bolt);
+            await teaching.Inspection.MoveToAsync(new() { X = 31, Y = 42 });
+            await WaitUntilAsync(() => teaching.TeachCurrentPositionCommand.CanExecute(null));
+            await teaching.TeachCurrentPositionCommand.ExecuteAsync(null);
+            Assert.Null(teaching.CameraError);
+            Assert.NotNull(RecordedImage(teaching)?.Image);
+            var stored = services.GetRequiredService<MachineStore>().LoadRecipe(recipe.Name);
+            var storedBolt = Assert.Single(stored.Pcb.BoltPoints, point => point.Id == bolt.Id);
+            Assert.Equal((17d, 29d, 70d, 80d), (storedBolt.X, storedBolt.Y, storedBolt.FasteningX, storedBolt.FasteningY));
+            Assert.Single(stored.CarrierImages, image => image.BoltId == bolt.Id);
+        }
+        finally
+        {
+            await teaching.ShutdownAsync();
+            await machine.ShutdownAsync();
+        }
+    }
+
+    [Fact]
     public async Task InspectionTeachingReordersFasteningWithinEachHeadAndSavesWithoutChangingInspectionOrder()
     {
         await using var services = CreateServices(FlowSettings());
@@ -1926,23 +1924,18 @@ public sealed class TeachingTests
         var teaching = services.GetRequiredService<TeachingViewModel>();
         teaching.SelectedTeachingUnit = HardwareArea.BoltFastening;
         Assert.Equal(shooting1.Id, teaching.SelectedPoint!.Position.Bolt!.Id);
-        Assert.False(teaching.IsMoveFasteningEarlierAllowed);
-        Assert.False(teaching.IsMoveFasteningLaterAllowed);
+        Assert.False(teaching.MoveFasteningEarlierCommand.CanExecute(null));
+        Assert.False(teaching.MoveFasteningLaterCommand.CanExecute(null));
         teaching.MoveFasteningLaterCommand.Execute(null);
         Assert.Empty(recipes.Current.Pcb.FasteningOrder);
         teaching.SelectedTeachingUnit = HardwareArea.InspectionGantry;
         teaching.Activate();
-        Assert.False(teaching.IsMoveFasteningEarlierAllowed);
-        Assert.True(teaching.IsMoveFasteningLaterAllowed);
+        Assert.False(teaching.MoveFasteningEarlierCommand.CanExecute(null));
+        Assert.True(teaching.MoveFasteningLaterCommand.CanExecute(null));
         var earlierUpdates = 0;
         var laterUpdates = 0;
-        teaching.PropertyChanged += (sender, args) =>
-        {
-            if (args.PropertyName == nameof(TeachingViewModel.IsMoveFasteningEarlierAllowed))
-                earlierUpdates++;
-            if (args.PropertyName == nameof(TeachingViewModel.IsMoveFasteningLaterAllowed))
-                laterUpdates++;
-        };
+        teaching.MoveFasteningEarlierCommand.CanExecuteChanged += (_, _) => earlierUpdates++;
+        teaching.MoveFasteningLaterCommand.CanExecuteChanged += (_, _) => laterUpdates++;
         teaching.MoveFasteningLaterCommand.Execute(null);
         Assert.Equal(shooting1.Id, teaching.SelectedPoint!.Position.Bolt!.Id);
         Assert.True(earlierUpdates > 0);
@@ -1955,21 +1948,21 @@ public sealed class TeachingTests
         Assert.True(string.IsNullOrEmpty(shooting2.Name));
         Assert.Equal(new[] { shooting2.Id, shooting1.Id, pickup1.Id, pickup2.Id },
             teaching.FilteredPoints.Where(point => point.Position.Bolt is not null).Select(point => point.Position.Bolt!.Id));
-        Assert.True(teaching.IsMoveFasteningEarlierAllowed);
-        Assert.False(teaching.IsMoveFasteningLaterAllowed); // End of this PCB's shooting group.
+        Assert.True(teaching.MoveFasteningEarlierCommand.CanExecute(null));
+        Assert.False(teaching.MoveFasteningLaterCommand.CanExecute(null)); // End of this PCB's shooting group.
         teaching.MoveFasteningLaterCommand.Execute(null);
         Assert.Equal(new[] { shooting2.Id, shooting1.Id, otherShooting.Id, pickup1.Id, pickup2.Id, otherPickup.Id },
             recipes.Current.Pcb.FasteningOrder);
 
         teaching.SelectedPoint = teaching.FilteredPoints.Single(point => point.Position.Target == TeachingTarget.DataMatrix);
-        Assert.False(teaching.IsMoveFasteningEarlierAllowed);
-        Assert.False(teaching.IsMoveFasteningLaterAllowed);
+        Assert.False(teaching.MoveFasteningEarlierCommand.CanExecute(null));
+        Assert.False(teaching.MoveFasteningLaterCommand.CanExecute(null));
         teaching.MoveFasteningLaterCommand.Execute(null);
         Assert.Equal(new[] { shooting2.Id, shooting1.Id, otherShooting.Id, pickup1.Id, pickup2.Id, otherPickup.Id },
             recipes.Current.Pcb.FasteningOrder);
 
         teaching.SelectedPoint = teaching.FilteredPoints.Single(point => point.Position.Bolt == pickup1);
-        Assert.False(teaching.IsMoveFasteningEarlierAllowed);
+        Assert.False(teaching.MoveFasteningEarlierCommand.CanExecute(null));
         teaching.SelectedPoint = teaching.FilteredPoints.Single(point => point.Position.Bolt == pickup2);
         Assert.Equal(pickup2.Id, teaching.SelectedPoint.Position.Bolt!.Id);
         teaching.MoveFasteningEarlierCommand.Execute(null);
@@ -1979,12 +1972,12 @@ public sealed class TeachingTests
         teaching.SelectedPcb = HeatSinkSlot.HeatSink2;
         Assert.Equal(new[] { otherShooting.Id, otherPickup.Id },
             teaching.FilteredPoints.Where(point => point.Position.Bolt is not null).Select(point => point.Position.Bolt!.Id));
-        Assert.False(teaching.IsMoveFasteningEarlierAllowed);
-        Assert.False(teaching.IsMoveFasteningLaterAllowed);
+        Assert.False(teaching.MoveFasteningEarlierCommand.CanExecute(null));
+        Assert.False(teaching.MoveFasteningLaterCommand.CanExecute(null));
         teaching.MoveFasteningEarlierCommand.Execute(null); // Cannot cross the PCB boundary.
         teaching.SelectedPoint = teaching.FilteredPoints.Where(point => point.Position.Bolt is not null).Last();
-        Assert.False(teaching.IsMoveFasteningEarlierAllowed);
-        Assert.False(teaching.IsMoveFasteningLaterAllowed);
+        Assert.False(teaching.MoveFasteningEarlierCommand.CanExecute(null));
+        Assert.False(teaching.MoveFasteningLaterCommand.CanExecute(null));
         teaching.MoveFasteningEarlierCommand.Execute(null);
         Assert.Equal(new[] { shooting2.Id, shooting1.Id, otherShooting.Id, pickup2.Id, pickup1.Id, otherPickup.Id },
             recipes.Current.Pcb.FasteningOrder);
@@ -2002,8 +1995,8 @@ public sealed class TeachingTests
         teaching.SelectedTeachingUnit = HardwareArea.InspectionGantry;
         teaching.SelectedPoint = teaching.FilteredPoints.Single(point => point.Position.Bolt?.Id == shooting1.Id);
         Assert.Equal("Selected shooting bolt", teaching.SelectedPoint.BoltName);
-        Assert.True(teaching.IsMoveFasteningEarlierAllowed);
-        Assert.False(teaching.IsMoveFasteningLaterAllowed);
+        Assert.True(teaching.MoveFasteningEarlierCommand.CanExecute(null));
+        Assert.False(teaching.MoveFasteningLaterCommand.CanExecute(null));
         Assert.True(teaching.IsRemoveBoltPointAllowed);
         teaching.RemoveBoltPointCommand.Execute(null);
         Assert.DoesNotContain(shooting1.Id, recipes.Current.Pcb.FasteningOrder);
@@ -2040,8 +2033,8 @@ public sealed class TeachingTests
         }
         Assert.DoesNotContain(teaching.FilteredPoints, point => point.Position.Bolt is not null);
         Assert.Null(teaching.SelectedPoint?.Position.Bolt);
-        Assert.False(teaching.IsMoveFasteningEarlierAllowed);
-        Assert.False(teaching.IsMoveFasteningLaterAllowed);
+        Assert.False(teaching.MoveFasteningEarlierCommand.CanExecute(null));
+        Assert.False(teaching.MoveFasteningLaterCommand.CanExecute(null));
         Assert.True(await teaching.RecipeEditor.SaveAsync());
         await teaching.RecipeEditor.LoadCommand.ExecuteAsync(name);
         Assert.Null(teaching.RecipeEditor.Error);
@@ -2053,8 +2046,8 @@ public sealed class TeachingTests
         Assert.Same(recreated, teaching.SelectedPoint);
         teaching.SelectedTeachingUnit = HardwareArea.BoltFastening;
         Assert.Same(recreated.Position.Bolt, teaching.SelectedPoint!.Position.Bolt);
-        Assert.False(teaching.IsMoveFasteningEarlierAllowed);
-        Assert.False(teaching.IsMoveFasteningLaterAllowed);
+        Assert.False(teaching.MoveFasteningEarlierCommand.CanExecute(null));
+        Assert.False(teaching.MoveFasteningLaterCommand.CanExecute(null));
         teaching.Deactivate();
         await services.GetRequiredService<MachineController>().ShutdownAsync();
     }
@@ -2127,9 +2120,7 @@ public sealed class TeachingTests
         await teaching.TeachCurrentPositionCommand.ExecuteAsync(null);
         Assert.Null(teaching.CameraError);
         Assert.Equal((0d, 0d), (teaching.SelectedPoint!.Position.Bolt!.X, teaching.SelectedPoint.Position.Bolt.Y));
-        Assert.Null(teaching.SelectedPoint.Position.Bolt.PreliminaryFasteningPosition);
         await teaching.RecipeEditor.LoadCommand.ExecuteAsync(teaching.RecipeEditor.ActiveName);
-        Assert.Null(Assert.Single(teaching.Recipes.Current.Pcb.BoltPoints).PreliminaryFasteningPosition);
         await machine.ShutdownAsync();
     }
 
@@ -2278,7 +2269,6 @@ public sealed class TeachingTests
         var untaughtBolt = new BoltPoint { Head = FasteningHead.Pickup, X = 15, Y = 25 };
         Assert.Null(untaughtBolt.FasteningX);
         Assert.Null(untaughtBolt.FasteningY);
-        Assert.Equal(0, untaughtBolt.FasteningZOffset);
         var inspector = services.GetRequiredService<InspectionStation>();
         var editor = services.GetRequiredService<RecipeEditorViewModel>();
         var preview = new InspectionPreviewViewModel(recipes.Current);
@@ -2310,17 +2300,12 @@ public sealed class TeachingTests
         var loadedBolt = Assert.Single(recipes.Current.Pcb.BoltPoints);
         Assert.Null(loadedBolt.FasteningX);
         Assert.Null(loadedBolt.FasteningY);
-        Assert.Null(loadedBolt.PreliminaryFasteningPosition);
-        Assert.Equal(0, loadedBolt.FasteningZOffset);
         loadedBolt.FasteningX = 17;
         loadedBolt.FasteningY = 25;
-        loadedBolt.FasteningZOffset = 0.5;
         await recipes.SaveAsync(saved.Name);
         await recipes.LoadAsync(saved.Name);
         loadedBolt = Assert.Single(recipes.Current.Pcb.BoltPoints);
         Assert.Equal((17d, 25d), (loadedBolt.FasteningX, loadedBolt.FasteningY));
-        Assert.Null(loadedBolt.PreliminaryFasteningPosition);
-        Assert.Equal(0.5, loadedBolt.FasteningZOffset);
     }
 
     [Fact]

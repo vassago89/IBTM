@@ -87,6 +87,9 @@ public sealed class HeatSinkAssembly
     }
 
     public AssemblyResult FasteningResult { get; private set; }
+    public IEnumerable<Guid> InterruptedBoltIds => _pickupBoltResults.Concat(_shootingBoltResults)
+        .Where(bolt => bolt.Value.Source == BoltResultSource.Interrupted).Select(bolt => bolt.Key);
+    public bool IsFasteningInterrupted => InterruptedBoltIds.Any();
     public AssemblyResult InspectionResult { get; private set; }
     public int InspectionPass { get; private set; }
     // Pending is untested; assigning a null barcode records a failed read.
@@ -111,7 +114,7 @@ public sealed class HeatSinkAssembly
     public void RecordBolt(FasteningHead head, Guid boltId, BoltResult result)
     {
         GetBoltResults(head)[boltId] = result;
-        if (IsFasteningNg(result))
+        if (result.IsNg)
             FasteningResult = AssemblyResult.Ng;
         ResultsChanged?.Invoke(this);
     }
@@ -125,7 +128,7 @@ public sealed class HeatSinkAssembly
             results[boltId] = result;
 
         // Explicit operator edits reopen this PCB; automatic results keep their NG latch.
-        FasteningResult = _shootingBoltResults.Values.Concat(_pickupBoltResults.Values).Any(IsFasteningNg)
+        FasteningResult = _shootingBoltResults.Values.Concat(_pickupBoltResults.Values).Any(bolt => bolt.IsNg)
             ? AssemblyResult.Ng : AssemblyResult.Pending;
         ResultsChanged?.Invoke(this);
     }
@@ -140,19 +143,11 @@ public sealed class HeatSinkAssembly
         };
     }
 
-    private static bool IsFasteningNg(BoltResult result)
-    {
-        return result.Source != BoltResultSource.Interrupted
-            && (!result.Success || result.Source == BoltResultSource.DryRun);
-    }
-
     public void CompleteFastening()
     {
         if (FasteningResult != AssemblyResult.Ng)
         {
-            FasteningResult = _shootingBoltResults.Values.Concat(_pickupBoltResults.Values)
-                .Any(result => result.Source == BoltResultSource.Interrupted)
-                ? AssemblyResult.Pending : AssemblyResult.Ok;
+            FasteningResult = IsFasteningInterrupted ? AssemblyResult.Pending : AssemblyResult.Ok;
         }
         ResultsChanged?.Invoke(this);
     }

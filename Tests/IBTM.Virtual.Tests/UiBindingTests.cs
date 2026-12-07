@@ -9,6 +9,7 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
+using System.Windows.Documents;
 using System.Windows.Markup;
 using System.Windows.Media;
 using System.Windows.Threading;
@@ -689,12 +690,62 @@ public sealed class UiBindingTests
             await Dispatcher.Yield(DispatcherPriority.DataBind);
             Assert.False(resumeConfirmation.IsChecked);
             var previousCarrier = io.GetInput(InputIo.BoltFasteningHeatSink1Present);
+            var previousSecondCarrier = io.GetInput(InputIo.BoltFasteningHeatSink2Present);
+            var layout = operation.Recipes.Current.Pcb;
+            var originalBolts = layout.BoltPoints.ToArray();
+            var fasteningEnabled = operation.Units.BoltFastening;
             try
             {
+                operation.Units.BoltFastening = true;
+                layout.BoltPoints = [new(), new() { Name = "PCB 1" }];
                 io.SetInput(InputIo.BoltFasteningHeatSink1Present, true);
-                await review.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ContextIdle);
-                Assert.True(((Button)review.FindName("CompleteWorkButton")).IsEnabled);
-                Assert.True(((Button)review.FindName("ClearWorkButton")).IsEnabled);
+                await operation.CheckStartCommand.ExecuteAsync(null);
+                ((TabControl)review.FindName("ReviewTabs")).SelectedIndex = 1;
+                var completeWork = (Button)review.FindName("CompleteWorkButton");
+                var clearWork = (Button)review.FindName("ClearWorkButton");
+                Assert.True(await VirtualTestSupport.WaitUntilAsync(
+                    () => completeWork.IsEnabled && clearWork.IsEnabled, TimeSpan.FromSeconds(2)));
+                var boltList = (ListBox)review.FindName("FasteningBoltList");
+                var selected = operation.FasteningResumeBolts[1];
+                boltList.SelectedItem = selected;
+                await operation.CheckStartCommand.ExecuteAsync(null);
+                await Dispatcher.Yield(DispatcherPriority.ContextIdle);
+                Assert.Same(selected, boltList.SelectedItem);
+                layout.BoltPoints = [layout.BoltPoints[1]];
+                await operation.CheckStartCommand.ExecuteAsync(null);
+                await Dispatcher.Yield(DispatcherPriority.ContextIdle);
+                Assert.Same(Assert.Single(boltList.Items.Cast<FasteningResumeRow>()), boltList.SelectedItem);
+                Assert.Same(boltList.SelectedItem, operation.SelectedFasteningResumeBolt);
+
+                var firstBolt = layout.BoltPoints.Single();
+                var secondBolt = new BoltPoint { HeatSink = HeatSinkSlot.HeatSink2, Name = firstBolt.Name };
+                layout.BoltPoints.Add(secondBolt);
+                io.SetInput(InputIo.BoltFasteningHeatSink2Present, true);
+                var firstPcb = operation.Fastening.Station.GetAssembly(firstBolt.HeatSink);
+                var secondPcb = operation.Fastening.Station.GetAssembly(secondBolt.HeatSink);
+                var interrupted = new BoltResult(false, null, BoltResultSource.Interrupted);
+                firstPcb.RecordBolt(firstBolt.Head, firstBolt.Id, interrupted);
+                secondPcb.RecordBolt(secondBolt.Head, secondBolt.Id, interrupted);
+                operation.SelectStartAreaCommand.Execute(StartArea.Placement);
+                await operation.CheckStartCommand.ExecuteAsync(null);
+                await Dispatcher.Yield(DispatcherPriority.ContextIdle);
+                var warnings = (ItemsControl)review.FindName("StartBlockList");
+                var boltWarnings = warnings.Items.Cast<StartBlockNotice>().Where(item => item.BoltId.HasValue).ToArray();
+                Assert.Equal(2, boltWarnings.Length);
+                var warning = Assert.Single(boltWarnings, item => item.BoltId == secondBolt.Id);
+                Assert.Contains($"{UiText.Get(secondBolt.HeatSink)} · {secondBolt.Name}", warning.Text);
+                var presenter = (ContentPresenter)warnings.ItemContainerGenerator.ContainerFromItem(warning);
+                var link = (TextBlock)warnings.ItemTemplate.FindName("AreaLink", presenter);
+                ((Hyperlink)link.Inlines.FirstInline!).RaiseEvent(new RoutedEventArgs(Hyperlink.ClickEvent));
+                await Dispatcher.Yield(DispatcherPriority.ContextIdle);
+                Assert.Equal(StartArea.Station2, operation.SelectedStartArea);
+                Assert.Equal(1, ((TabControl)review.FindName("ReviewTabs")).SelectedIndex);
+                Assert.Equal(secondBolt.Id, Assert.IsType<FasteningResumeRow>(boltList.SelectedItem).BoltId);
+                Assert.Same(interrupted, firstPcb.ShootingBoltResults[firstBolt.Id]);
+                Assert.Same(interrupted, secondPcb.ShootingBoltResults[secondBolt.Id]);
+                firstPcb.ChangeBoltResult(firstBolt.Head, firstBolt.Id, null);
+                secondPcb.ChangeBoltResult(secondBolt.Head, secondBolt.Id, null);
+                io.SetInput(InputIo.BoltFasteningHeatSink2Present, false);
                 io.SetInput(InputIo.BoltFasteningHeatSink1Present, false);
                 await review.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ContextIdle);
                 Assert.False(((Button)review.FindName("CompleteWorkButton")).IsEnabled);
@@ -702,7 +753,10 @@ public sealed class UiBindingTests
             }
             finally
             {
+                layout.BoltPoints = [.. originalBolts];
+                operation.Units.BoltFastening = fasteningEnabled;
                 io.SetInput(InputIo.BoltFasteningHeatSink1Present, previousCarrier);
+                io.SetInput(InputIo.BoltFasteningHeatSink2Present, previousSecondCarrier);
             }
             operation.SelectStartAreaCommand.Execute(StartArea.Placement);
             await review.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ContextIdle);
@@ -765,6 +819,24 @@ public sealed class UiBindingTests
                 Assert.True(confirm.IsEnabled);
                 Assert.Same(startOperation.ConfirmStartCommand, confirm.Command);
 
+                var blocks = (ItemsControl)startWindow.FindName("StartBlockList");
+                startIo.SetInputs((InputIo.AutoMode, false), (InputIo.Door5Open, false));
+                await Dispatcher.Yield(DispatcherPriority.ContextIdle);
+                var doorNotice = blocks.Items.Cast<StartBlockNotice>().First();
+                Assert.Equal($"{UiText.Get("DOOR 5")} · {UiText.Get("Close doors")}", doorNotice.Text);
+                Assert.False(confirm.IsEnabled);
+                startIo.SetInput(InputIo.Door5Open, true);
+                await Dispatcher.Yield(DispatcherPriority.ContextIdle);
+                Assert.DoesNotContain(doorNotice, blocks.Items.Cast<StartBlockNotice>());
+                Assert.Equal(UiText.Get("Servo main power is off. Press RESET on the machine panel."),
+                    blocks.Items.Cast<StartBlockNotice>().First().Text);
+                startIo.SetInput(InputIo.ResetButton, true);
+                Assert.True(await VirtualTestSupport.WaitUntilAsync(
+                    () => confirm.IsEnabled && !startMachine.IsResetting, TimeSpan.FromSeconds(2)));
+                startIo.SetInput(InputIo.ResetButton, false);
+                Assert.Empty(blocks.Items);
+                startIo.SetInput(InputIo.AutoMode, true);
+
                 // The displayed check is still clear, but final START now finds an unfinished carrier.
                 startIo.SetInput(InputIo.PcbPlacementHeatSink1Present, true);
                 await ((IAsyncRelayCommand)confirm.Command).ExecuteAsync(null);
@@ -775,15 +847,20 @@ public sealed class UiBindingTests
                 Assert.Equal(StartCheckState.UnfinishedCarrier, startMachine.StartChecks[StartArea.Station1]);
                 Assert.False(confirm.IsEnabled);
                 Assert.False(starting.IsCompleted);
-                var blocks = (ItemsControl)startWindow.FindName("StartBlockList");
-                Assert.Contains(UiText.Get("S1: review PCB placement and confirm resume"), blocks.Items.Cast<string>());
+                var notice = Assert.Single(blocks.Items.Cast<StartBlockNotice>(), item => item.Area == StartArea.Station1);
+                Assert.Equal(UiText.Get("S1: record placed PCBs or rework all if none are placed"), notice.Text);
+                var container = (ContentPresenter)blocks.ItemContainerGenerator.ContainerFromItem(notice);
+                var linkText = (TextBlock)blocks.ItemTemplate.FindName("AreaLink", container);
+                ((Hyperlink)linkText.Inlines.FirstInline!).RaiseEvent(new RoutedEventArgs(Hyperlink.ClickEvent));
+                Assert.Equal(StartArea.Station1, startOperation.SelectedStartArea);
+                Assert.False(confirm.IsEnabled);
                 Assert.DoesNotContain(StartArea.PickupHead,
                     ((ComboBox)startWindow.FindName("StartAreaSelector")).Items.Cast<StartArea>());
 
                 startIo.SetInput(InputIo.PcbPlacementHeatSink1Present, false);
-                await startOperation.CheckStartCommand.ExecuteAsync(null);
                 await Dispatcher.Yield(DispatcherPriority.DataBind);
                 Assert.Empty(blocks.Items);
+                Assert.True(confirm.IsEnabled);
                 // A cylinder failing during START preparation must also leave the review open.
                 startIo.AutoResponseEnabled = false;
                 startIo.SetInputs((InputIo.PcbPlacementBackupPlateUp, true), (InputIo.PcbPlacementBackupPlateDown, false));
@@ -1227,6 +1304,9 @@ public sealed class UiBindingTests
         teaching.SelectedPoint = teaching.FilteredPoints.Single(point => point.Position.Target == TeachingTarget.Fiducial1);
         await Dispatcher.Yield(DispatcherPriority.DataBind);
         var alignmentButton = (Button)teachingView.FindName("CheckAlignmentButton");
+        var registerMark = (Button)teachingView.FindName("RegisterMarkButton");
+        var findMark = (Button)teachingView.FindName("FindMarkButton");
+        var applyLight = (Button)teachingView.FindName("ApplyLightButton");
         var probeButton = (Button)teachingView.FindName("TeachingProbeButton");
         Assert.Same(teaching.CheckAlignmentCommand, alignmentButton.Command);
         Assert.Same(teaching.InspectionProbe.ToggleOutputCommand, probeButton.Command);
@@ -1271,8 +1351,19 @@ public sealed class UiBindingTests
         diameterInput.GetBindingExpression(TextBox.TextProperty)!.UpdateSource();
         Assert.Equal(14, teaching.FiducialReferenceRadiusPixels!.Value, 8);
         await services.GetRequiredService<InspectionStation>().HomeHorizontalAsync();
+        Assert.False(applyLight.IsEnabled);
         await teaching.ToggleLiveViewCommand.ExecuteAsync(null);
-        Assert.True(await VirtualTestSupport.WaitUntilAsync(() => teaching.IsFiducialCaptureAllowed, TimeSpan.FromSeconds(2)));
+        Assert.True(await VirtualTestSupport.WaitUntilAsync(() => findMark.IsEnabled && registerMark.IsEnabled && applyLight.IsEnabled, TimeSpan.FromSeconds(2)));
+        Assert.False(alignmentButton.IsEnabled);
+        var lightInput = (TextBox)teachingView.FindName("LiveLightInput");
+        var lightText = lightInput.Text;
+        lightInput.Text = "300";
+        await Dispatcher.Yield(DispatcherPriority.DataBind);
+        Assert.False(applyLight.IsEnabled);
+        Assert.True(((Button)teachingView.FindName("LiveCameraButton")).IsEnabled);
+        lightInput.Text = lightText;
+        await Dispatcher.Yield(DispatcherPriority.DataBind);
+        Assert.True(applyLight.IsEnabled);
         await teaching.FindFiducialCommand.ExecuteAsync(null);
         Assert.Null(teaching.CameraError);
         Assert.NotNull(teaching.DetectedFiducial);
@@ -1311,10 +1402,13 @@ public sealed class UiBindingTests
         Assert.Null(teaching.DetectedFiducial);
         fiducialCamera.SourceImage = holeImage;
         teaching.RecipeEditor.Name = "";
+        Assert.False(registerMark.IsEnabled);
+        Assert.True(findMark.IsEnabled);
         await teaching.RegisterFiducialCommand.ExecuteAsync(null);
         Assert.NotNull(teaching.SaveError);
         Assert.Null(teaching.FiducialMessage);
         teaching.RecipeEditor.Name = registeredName;
+        Assert.True(registerMark.IsEnabled);
         await teaching.SaveCommand.ExecuteAsync(null);
         Assert.Null(teaching.SaveError);
         Assert.Equal(UiText.Get("Recipe saved"), teaching.FiducialMessage);
@@ -1344,10 +1438,10 @@ public sealed class UiBindingTests
         var feedBolt = new BoltPoint { Head = FasteningHead.Pickup };
         var feedSettings = services.GetRequiredService<MachineSettings>();
         teaching.SelectedPoint = VirtualTestSupport.CreateTeachingPoint(
-            new(TeachingTarget.BoltPreliminaryPosition, MotionGroup.BoltFastening, TeachMode.XYOnly) { Bolt = feedBolt }, feedSettings);
+            new(TeachingTarget.BoltPosition, MotionGroup.BoltFastening, TeachMode.XYOnly) { Bolt = feedBolt }, feedSettings);
         await Dispatcher.Yield(DispatcherPriority.DataBind);
-        var feedDistance = (TextBox)teachingView.FindName("FasteningFeedDistanceInput");
-        var feedSeconds = (TextBox)teachingView.FindName("FasteningFeedSecondsInput");
+        var feedDistance = (TextBox)teachingView.FindName("PreliminaryFeedDistanceInput");
+        var feedSeconds = (TextBox)teachingView.FindName("PreliminaryFeedSecondsInput");
         Assert.Equal("0", feedDistance.Text);
         Assert.Equal("1", feedSeconds.Text);
         Assert.True(feedSeconds.IsEnabled);
@@ -1357,9 +1451,8 @@ public sealed class UiBindingTests
         feedSeconds.GetBindingExpression(TextBox.TextProperty)!.UpdateSource();
         Assert.Equal((2.25, 0.5), (feedBolt.PreliminaryFeedDistance, feedBolt.PreliminaryFeedSeconds));
 
-        teaching.SelectedPoint = VirtualTestSupport.CreateTeachingPoint(
-            new(TeachingTarget.BoltPosition, MotionGroup.BoltFastening, TeachMode.XYOnly) { Bolt = feedBolt }, feedSettings);
-        await Dispatcher.Yield(DispatcherPriority.DataBind);
+        feedDistance = (TextBox)teachingView.FindName("FasteningFeedDistanceInput");
+        feedSeconds = (TextBox)teachingView.FindName("FasteningFeedSecondsInput");
         Assert.Equal("0", feedDistance.Text);
         Assert.Equal("1", feedSeconds.Text);
         feedDistance.Text = "4.5";
@@ -1381,6 +1474,11 @@ public sealed class UiBindingTests
             Image.SourceProperty,
             new Binding(nameof(TeachingViewModel.LiveImage)) { Source = teaching });
         var light = Assert.IsType<TestLight>(services.GetRequiredService<ILightController>());
+        var teachingWindow = new Window
+        {
+            Content = page, Width = 1600, Height = 900,
+            ShowActivated = false, ShowInTaskbar = false, Opacity = 0
+        };
         using var releaseStop = new ManualResetEventSlim();
         var stopEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         try
@@ -1510,9 +1608,10 @@ public sealed class UiBindingTests
             Assert.False(state.IsRunning);
             Assert.False(services.GetRequiredService<OperationCancellation>().HasActiveOperations);
 
-            var liveButton = new Button { Command = teaching.ToggleLiveViewCommand };
-            liveButton.SetBinding(UIElement.IsEnabledProperty,
-                new Binding(nameof(TeachingViewModel.IsToggleLiveViewAllowed)) { Source = teaching });
+            teachingWindow.Show();
+            var liveButton = (Button)teachingView.FindName("LiveCameraButton");
+            Assert.Same(teaching.ToggleLiveViewCommand, liveButton.Command);
+            Assert.True(await VirtualTestSupport.WaitUntilAsync(() => liveButton.IsEnabled, TimeSpan.FromSeconds(2)));
             var scanStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             releaseStop.Reset();
             light.BeforeOn = () =>
@@ -1524,8 +1623,10 @@ public sealed class UiBindingTests
             light.BeforeOff = () => Assert.NotEqual(uiThread, Environment.CurrentManagedThreadId);
             var scan = teaching.TeachCurrentPositionCommand.ExecuteAsync(null);
             await scanStarted.Task.WaitAsync(TimeSpan.FromSeconds(2));
+            Assert.False(teaching.ToggleLiveViewCommand.CanExecute(null));
             Assert.False(liveButton.IsEnabled);
-            Assert.False(teaching.IsToggleLiveViewAllowed);
+            await teaching.ToggleLiveViewCommand.ExecuteAsync(null).WaitAsync(TimeSpan.FromSeconds(1));
+            Assert.False(scan.IsCompleted);
             Assert.False(teaching.Inspection.IsLiveView);
             teaching.TeachCurrentPositionCommand.Cancel();
             releaseStop.Set();
@@ -1535,6 +1636,7 @@ public sealed class UiBindingTests
                 () => liveButton.IsEnabled, TimeSpan.FromSeconds(2)),
                 $"Live allowed={teaching.IsToggleLiveViewAllowed}; manual={state.ManualMode}; "
                 + $"unit={teaching.SelectedTeachingUnit}; capture={teaching.TeachCurrentPositionCommand.IsRunning}");
+            teachingWindow.Hide();
 
             // A committed record stays with its original point even if selection changes during notification.
             light.BeforeOn = null;
@@ -1653,6 +1755,7 @@ public sealed class UiBindingTests
             light.BeforeOn = null;
             light.BeforeOff = null;
             light.FailOff = false;
+            teachingWindow.Close();
             await teaching.ShutdownAsync();
         }
     }

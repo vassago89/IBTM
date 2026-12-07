@@ -86,13 +86,11 @@ public sealed class RecipeTests
     }
 
     [Fact]
-    public async Task PerBoltFeedAndShootingPreliminaryPositionSurviveRecipeReload()
+    public async Task PerBoltStageFeedsSurviveRecipeReload()
     {
         var first = new BoltPoint
         {
             FeedDistance = 4, FeedSeconds = 0.8,
-            PreliminaryFasteningPosition = new() { X = 10, Y = 20 },
-            FasteningZOffset = -0.75, PreliminaryFasteningZOffset = 1.25,
             PreliminaryFeedDistance = 2, PreliminaryFeedSeconds = 0.5,
         };
         var second = new BoltPoint { FeedDistance = 3, FeedSeconds = 1.2 };
@@ -105,16 +103,10 @@ public sealed class RecipeTests
         Assert.Equal((4, 0.8), (loaded[0].FeedDistance, loaded[0].FeedSeconds));
         Assert.Equal((2, 0.5), (loaded[0].PreliminaryFeedDistance, loaded[0].PreliminaryFeedSeconds));
         Assert.Equal((3, 1.2), (loaded[1].FeedDistance, loaded[1].FeedSeconds));
-        Assert.Equal((0d, 1d), (loaded[1].PreliminaryFeedDistance, loaded[1].PreliminaryFeedSeconds));
-        Assert.Equal((10, 20), (loaded[0].PreliminaryFasteningPosition!.X, loaded[0].PreliminaryFasteningPosition!.Y));
-        Assert.Equal(-0.75, loaded[0].FasteningZOffset);
-        Assert.Equal(1.25, loaded[0].PreliminaryFasteningZOffset);
-        Assert.Null(loaded[1].PreliminaryFasteningPosition);
+        Assert.Equal(0d, loaded[1].PreliminaryFeedDistance);
         Assert.Throws<ArgumentOutOfRangeException>(() => first.FeedDistance = -1);
         Assert.Throws<ArgumentOutOfRangeException>(() => first.FeedSeconds = 0);
         Assert.Throws<ArgumentOutOfRangeException>(() => first.PreliminaryFeedDistance = double.NaN);
-        Assert.Throws<ArgumentOutOfRangeException>(() => first.PreliminaryFeedSeconds = double.PositiveInfinity);
-        Assert.Throws<ArgumentOutOfRangeException>(() => first.PreliminaryFasteningZOffset = double.NaN);
 
         loaded[0].PreliminaryFeedDistance = 6.25;
         await recipes.SaveAsync(recipe.Name);
@@ -145,7 +137,7 @@ public sealed class RecipeTests
                 """);
             command.Parameters.AddWithValue("$settings", """
                 {
-                  "ShootingPreliminaryZ":12.5,
+                  "ShootingPreliminaryZ":12.5, "PickupPosition":{"X":77,"Y":88,"Z":99},
                   "PickupHead":{"FasteningZ":30,
                     "UpperLeftLocatingPin":{"X":-50,"Y":250},"LowerRightLocatingPin":{"X":-50,"Y":210}},
                   "ShootingHead":{"FasteningZ":20,
@@ -175,17 +167,17 @@ public sealed class RecipeTests
         var recipe = store.LoadRecipe("Stored bolts");
         var ipm = recipe.Pcb.BoltPoints[0];
         var pcb = recipe.Pcb.BoltPoints[1];
-        var preliminary = settings.BoltFastening.GetBoltPosition(ipm, preliminary: true);
+        Assert.Null(settings.BoltFastening.PickupPosition);
+        Assert.Null(settings.BoltFastening.PickupPreliminaryZ);
         var final = settings.BoltFastening.GetBoltPosition(ipm);
         var pcbFinal = settings.BoltFastening.GetBoltPosition(pcb);
         Assert.Equal((110d, 220d), (ipm.X, ipm.Y));
-        Assert.Equal((280.25, 410.5, 13.75), (preliminary.X, preliminary.Y, preliminary.Z));
-        Assert.Equal((-30.125, 240.375, 29.25), (final.X, final.Y, final.Z));
-        Assert.Equal((270.625, 420.875, 20.5), (pcbFinal.X, pcbFinal.Y, pcbFinal.Z));
+        Assert.Equal((-30.125, 240.375, 30d), (final.X, final.Y, final.Z));
+        Assert.Equal((270.625, 420.875, 20d), (pcbFinal.X, pcbFinal.Y, pcbFinal.Z));
         Assert.Equal((4, 0.8), (ipm.FeedDistance, ipm.FeedSeconds));
         Assert.Equal((2, 0.5), (ipm.PreliminaryFeedDistance, ipm.PreliminaryFeedSeconds));
         Assert.Equal((0d, 1d), (pcb.FeedDistance, pcb.FeedSeconds));
-        Assert.Equal((0d, 1d), (pcb.PreliminaryFeedDistance, pcb.PreliminaryFeedSeconds));
+        Assert.Equal(0d, pcb.PreliminaryFeedDistance);
         Assert.Equal(new[] { pcb.Id, ipm.Id }, recipe.Pcb.FasteningOrder);
 
         var before = JsonSerializer.Serialize(recipe.Pcb);
@@ -194,57 +186,26 @@ public sealed class RecipeTests
         store.SaveSettings([settings.BoltFastening]);
         var reloaded = (await MachineSettings.LoadAsync(store)).BoltFastening;
         Assert.Equal(JsonSerializer.Serialize(final), JsonSerializer.Serialize(reloaded.GetBoltPosition(ipm)));
-        Assert.Equal(JsonSerializer.Serialize(preliminary), JsonSerializer.Serialize(reloaded.GetBoltPosition(ipm, preliminary: true)));
         Assert.Equal(JsonSerializer.Serialize(pcbFinal), JsonSerializer.Serialize(reloaded.GetBoltPosition(pcb)));
     }
 
     [Fact]
-    public void ShootingPreliminaryTeachingSeparatesXyReferenceZAndOffset()
+    public void PickupTeachingSharesXyAndUsesEachStageHeight()
     {
         var settings = new MachineSettings();
-        var fastening = settings.BoltFastening;
-        fastening.ShootingHead.FasteningZ = 20;
-        fastening.PickupHead.FasteningZ = 30;
-        var bolt = new BoltPoint
-        {
-            Head = FasteningHead.Pickup, FasteningX = 1, FasteningY = 2, FasteningZOffset = -0.5,
-            PreliminaryFasteningPosition = new() { X = 3, Y = 4, Z = 99 },
-        };
+        var bolt = new BoltPoint { Head = FasteningHead.Pickup };
         var point = VirtualTestSupport.CreateTeachingPoint(
-            new(TeachingTarget.BoltPreliminaryPosition, MotionGroup.BoltFastening, TeachMode.XYOnly) { Bolt = bolt }, settings);
-        var reference = VirtualTestSupport.CreateTeachingPoint(
-            new(TeachingTarget.ShootingHeadPreliminaryZ, MotionGroup.BoltFastening, TeachMode.ZOnly), settings);
-        Assert.Null(reference.Coordinates);
-        Assert.True(point.Position.HasPosition);
-        Assert.Equal((3, 4), (point.Coordinates!.X, point.Coordinates.Y));
-        Assert.Throws<InvalidOperationException>(() => fastening.GetBoltPosition(bolt, preliminary: true));
-        Assert.Throws<InvalidOperationException>(() => point.MovePosition);
-        Assert.Same(fastening, reference.Setting);
-        Assert.Equal(TeachingStorage.Machine, reference.Storage);
-        Assert.Equal(TeachingStorage.Recipe, point.Storage);
-
-        reference.Teach(99, 99, 12.5);
-        point.FasteningZOffset = -0.25;
-        Assert.Equal((3, 4, 12.25), (point.MovePosition.X, point.MovePosition.Y, point.MovePosition.Z));
+            new(TeachingTarget.BoltPosition, MotionGroup.BoltFastening, TeachMode.XYOnly) { Bolt = bolt }, settings);
+        settings.BoltFastening.PickupHead.FasteningZ = 30;
         point.Teach(10, 20, 80);
-        Assert.Equal((10, 20, 12.25), (point.MovePosition.X, point.MovePosition.Y, point.MovePosition.Z));
-        Assert.Equal(-0.25, bolt.PreliminaryFasteningZOffset);
-        Assert.Equal(-0.5, bolt.FasteningZOffset);
-        reference.Teach(99, 99, 13.5);
-        Assert.Equal(13.25, point.MovePosition.Z);
-        Assert.Equal(13.25, fastening.GetBoltPosition(bolt, preliminary: true).Z);
-        Assert.Equal(29.5, fastening.GetBoltPosition(bolt).Z);
-        Assert.Equal(20, fastening.ShootingHead.FasteningZ);
-        Assert.Throws<ArgumentOutOfRangeException>(() => fastening.ShootingPreliminaryZ = double.PositiveInfinity);
-
-        var store = VirtualTestSupport.OpenMachineStore();
-        store.SaveSettings([fastening]);
-        var loaded = store.LoadSettings().Get<BoltFasteningSettings>();
-        Assert.Equal(13.5, loaded.ShootingPreliminaryZ);
-        Assert.Equal(13.25, loaded.GetBoltPosition(bolt, preliminary: true).Z);
-        bolt.PreliminaryFasteningPosition = null;
-        Assert.False(point.Position.HasPosition);
-        Assert.Throws<InvalidOperationException>(() => loaded.GetBoltPosition(bolt, preliminary: true));
+        Assert.Throws<InvalidOperationException>(() => settings.BoltFastening.GetBoltPosition(bolt, preliminary: true));
+        var reference = VirtualTestSupport.CreateTeachingPoint(
+            new(TeachingTarget.PickupHeadPreliminaryZ, MotionGroup.BoltFastening, TeachMode.ZOnly), settings);
+        reference.Teach(0, 0, 12.5);
+        var preliminary = settings.BoltFastening.GetBoltPosition(bolt, preliminary: true);
+        Assert.Equal((10d, 20d, 12.5), (preliminary.X, preliminary.Y, preliminary.Z));
+        Assert.Equal((10d, 20d, 30d), (point.MovePosition.X, point.MovePosition.Y, point.MovePosition.Z));
+        Assert.Equal(30, settings.BoltFastening.GetBoltPosition(bolt).Z);
     }
 
     [Fact]
@@ -737,13 +698,9 @@ public sealed class RecipeTests
         Assert.All(
             recipe.BoltPoints,
             bolt => Assert.Equal(14, fastening.GetBoltPosition(bolt).Z));
-        position.FasteningZOffset = 0.5;
         position.Teach(311, 421, 999);
-        Assert.Equal((311, 421, 14.5), (position.Coordinates!.X, position.Coordinates!.Y, position.Coordinates!.Z));
-        Assert.Equal(0.5, bolt.FasteningZOffset);
+        Assert.Equal((311, 421, 14), (position.Coordinates!.X, position.Coordinates!.Y, position.Coordinates!.Z));
         Assert.Equal(14, fastening.ShootingHead.FasteningZ);
-        Assert.Throws<ArgumentOutOfRangeException>(() => bolt.FasteningZOffset = double.NaN);
-        Assert.Throws<ArgumentOutOfRangeException>(() => bolt.FasteningZOffset = double.PositiveInfinity);
 
         var camera = recipe.BoltPoints.Single(point => point.HeatSink == HeatSinkSlot.HeatSink1).InspectionPosition!;
         Assert.Equal((110, 220), (camera.X, camera.Y));
@@ -764,7 +721,7 @@ public sealed class RecipeTests
         Assert.Equal(18, fastening.PickupHead.FasteningZ);
         Assert.Equal(10, fastening.PickupPosition.Z);
         Assert.All(recipe.BoltPoints, target => Assert.Equal(
-            (target.Head == FasteningHead.Pickup ? 18 : 14) + target.FasteningZOffset,
+            target.Head == FasteningHead.Pickup ? 18 : 14,
             fastening.GetBoltPosition(target).Z));
         Assert.Equal(new[] { VirtualTestSupport.BoltId(2), VirtualTestSupport.BoltId(1), VirtualTestSupport.BoltId(3) }, recipe.BoltPoints.Select(point => point.Id));
     }

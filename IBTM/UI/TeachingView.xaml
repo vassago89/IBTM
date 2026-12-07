@@ -54,7 +54,6 @@
             <Button Command="{Binding SaveCommand}" MinWidth="100">
                 <Button.Style>
                     <Style TargetType="Button" BasedOn="{StaticResource PrimaryButtonStyle}">
-                        <Setter Property="IsEnabled" Value="{Binding IsSaveAllowed}"/>
                         <Setter Property="Content" Value="{ui:Text 'Save'}"/>
                         <Style.Triggers>
                             <DataTrigger Binding="{Binding SaveCommand.IsRunning}" Value="True">
@@ -126,9 +125,6 @@
                                                     <DataTrigger Binding="{Binding Position.Bolt}" Value="{x:Null}">
                                                         <Setter Property="Text" Value="{Binding Name}"/>
                                                     </DataTrigger>
-                                                    <DataTrigger Binding="{Binding Position.Target}" Value="{x:Static device:TeachingTarget.BoltPreliminaryPosition}">
-                                                        <Setter Property="Text" Value="{Binding Name}"/>
-                                                    </DataTrigger>
                                                 </Style.Triggers>
                                             </Style>
                                         </TextBlock.Style>
@@ -170,21 +166,22 @@
                             </StackPanel.Style>
                             <TextBlock Text="{ui:Text 'Fastening order'}" Margin="0,0,0,6"/>
                             <UniformGrid Columns="2">
-                                <Button Content="{ui:Text '↑ Earlier'}" Command="{Binding MoveFasteningEarlierCommand}" IsEnabled="{Binding IsMoveFasteningEarlierAllowed}" Padding="8,6" Margin="0,0,3,0"/>
-                                <Button Content="{ui:Text '↓ Later'}" Command="{Binding MoveFasteningLaterCommand}" IsEnabled="{Binding IsMoveFasteningLaterAllowed}" Padding="8,6" Margin="3,0,0,0"/>
+                                <Button Content="{ui:Text '↑ Earlier'}" Command="{Binding MoveFasteningEarlierCommand}" Padding="8,6" Margin="0,0,3,0"/>
+                                <Button Content="{ui:Text '↓ Later'}" Command="{Binding MoveFasteningLaterCommand}" Padding="8,6" Margin="3,0,0,0"/>
                             </UniformGrid>
                         </StackPanel>
                         <Border BorderBrush="{StaticResource DividerBrush}" BorderThickness="0,1,0,0" Padding="0,8,0,0">
                             <StackPanel>
-                                <ComboBox ItemsSource="{Binding FasteningHeads}"
-                                    SelectedItem="{Binding NewFasteningHead, UpdateSourceTrigger=PropertyChanged}"
-                                    IsEnabled="{Binding IsAddBoltPointAllowed}" Margin="0,0,0,6"/>
+                                <ComboBox SelectedValuePath="Tag" SelectedValue="{Binding NewFasteningHead, Mode=TwoWay}"
+                                    IsEnabled="{Binding IsAddBoltPointAllowed}" Margin="0,0,0,6">
+                                    <ComboBoxItem Content="{ui:Text 'IPM (pickup head)'}" Tag="{x:Static core:FasteningHead.Pickup}"/>
+                                    <ComboBoxItem Content="{ui:Text 'PCB (shooting head)'}" Tag="{x:Static core:FasteningHead.Shooting}"/>
+                                </ComboBox>
                                 <UniformGrid Columns="2">
                                     <Button Content="{ui:Text 'Add Bolt'}" Command="{Binding AddBoltPointCommand}" Padding="8,6" Margin="0,0,3,0"
                                         ToolTip="{ui:Text 'Measure both fiducials, then return here to record XY'}" ToolTipService.ShowOnDisabled="True">
                                         <Button.Style>
                                             <Style TargetType="Button" BasedOn="{StaticResource PrimaryButtonStyle}">
-                                                <Setter Property="IsEnabled" Value="{Binding IsAddBoltPointAllowed}"/>
                                                 <Style.Triggers>
                                                     <DataTrigger Binding="{Binding ElementName=LiveLightInput, Path=(Validation.HasError)}" Value="True">
                                                         <Setter Property="IsEnabled" Value="False"/>
@@ -193,7 +190,7 @@
                                             </Style>
                                         </Button.Style>
                                     </Button>
-                                    <Button Content="{ui:Text 'Remove Bolt'}" Command="{Binding RemoveBoltPointCommand}" IsEnabled="{Binding IsRemoveBoltPointAllowed}"
+                                    <Button Content="{ui:Text 'Remove Bolt'}" Command="{Binding RemoveBoltPointCommand}"
                                         Style="{StaticResource DangerButtonStyle}" Padding="8,6" Margin="3,0,0,0"/>
                                 </UniformGrid>
                             </StackPanel>
@@ -210,7 +207,7 @@
                     </Grid.RowDefinitions>
                     <StackPanel Margin="0,0,0,10">
                         <TextBlock Text="{Binding SelectedPoint.Name}" Style="{StaticResource PanelTitleStyle}"
-                            TextTrimming="CharacterEllipsis"/>
+                            TextWrapping="Wrap"/>
                         <TextBlock Text="{Binding SelectedPoint.PositionLabel, TargetNullValue=—}"
                             ToolTip="{Binding SelectedPoint.PositionLabel}" Foreground="{StaticResource TextMutedBrush}" FontFamily="Consolas" Margin="0,2,0,0"
                             TextWrapping="Wrap"/>
@@ -238,23 +235,6 @@
                                     <TextBox x:Name="InspectionMaximumHeightInput" Text="{Binding SelectedPoint.Position.Bolt.MaximumHeight, UpdateSourceTrigger=LostFocus, ValidatesOnExceptions=True}"/>
                                 </StackPanel>
                             </StackPanel>
-                            <StackPanel Width="180">
-                                <StackPanel.Style>
-                                    <Style TargetType="StackPanel">
-                                        <Setter Property="Visibility" Value="Collapsed"/>
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding SelectedPoint.Position.Target}" Value="{x:Static device:TeachingTarget.BoltPosition}">
-                                                <Setter Property="Visibility" Value="Visible"/>
-                                            </DataTrigger>
-                                            <DataTrigger Binding="{Binding SelectedPoint.Position.Target}" Value="{x:Static device:TeachingTarget.BoltPreliminaryPosition}">
-                                                <Setter Property="Visibility" Value="Visible"/>
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </StackPanel.Style>
-                                <TextBlock Text="{ui:Text 'Fastening start offset (mm)'}" Margin="0,0,0,4" TextWrapping="Wrap"/>
-                                <TextBox x:Name="FasteningZOffsetInput" Text="{Binding SelectedPoint.FasteningZOffset, Mode=TwoWay, UpdateSourceTrigger=LostFocus, ValidatesOnExceptions=True}"/>
-                            </StackPanel>
                         </WrapPanel>
                         <Border Margin="0,12,0,0" Padding="0,10,0,0" BorderBrush="{StaticResource DividerBrush}" BorderThickness="0,1,0,0"
                             IsEnabled="{Binding State.SetupEditingEnabled}">
@@ -265,46 +245,41 @@
                                         <DataTrigger Binding="{Binding SelectedPoint.Position.Target}" Value="{x:Static device:TeachingTarget.BoltPosition}">
                                             <Setter Property="Visibility" Value="Visible"/>
                                         </DataTrigger>
-                                        <DataTrigger Binding="{Binding SelectedPoint.Position.Target}" Value="{x:Static device:TeachingTarget.BoltPreliminaryPosition}">
-                                            <Setter Property="Visibility" Value="Visible"/>
-                                        </DataTrigger>
                                     </Style.Triggers>
                                 </Style>
                             </Border.Style>
                             <StackPanel>
                                 <TextBlock Text="{ui:Text 'Z feed during fastening'}" FontWeight="SemiBold" Margin="0,0,0,6"/>
-                                <Grid Width="320" HorizontalAlignment="Left">
-                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="12"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                                    <StackPanel>
-                                        <TextBlock Text="{ui:Text 'Distance (+mm)'}" Margin="0,0,0,4"/>
-                                        <TextBox x:Name="FasteningFeedDistanceInput" ToolTip="{ui:Text '0 = no movement'}">
-                                            <TextBox.Style>
-                                                <Style TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
-                                                    <Setter Property="Text" Value="{Binding SelectedPoint.Position.Bolt.FeedDistance, UpdateSourceTrigger=LostFocus, ValidatesOnExceptions=True}"/>
-                                                    <Style.Triggers>
-                                                        <DataTrigger Binding="{Binding SelectedPoint.Position.Target}" Value="{x:Static device:TeachingTarget.BoltPreliminaryPosition}">
-                                                            <Setter Property="Text" Value="{Binding SelectedPoint.Position.Bolt.PreliminaryFeedDistance, UpdateSourceTrigger=LostFocus, ValidatesOnExceptions=True}"/>
-                                                        </DataTrigger>
-                                                    </Style.Triggers>
-                                                </Style>
-                                            </TextBox.Style>
-                                        </TextBox>
-                                    </StackPanel>
-                                    <StackPanel Grid.Column="2">
-                                        <TextBlock Text="{ui:Text 'Time (s)'}" Margin="0,0,0,4"/>
-                                        <TextBox x:Name="FasteningFeedSecondsInput">
-                                            <TextBox.Style>
-                                                <Style TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
-                                                    <Setter Property="Text" Value="{Binding SelectedPoint.Position.Bolt.FeedSeconds, UpdateSourceTrigger=LostFocus, ValidatesOnExceptions=True}"/>
-                                                    <Style.Triggers>
-                                                        <DataTrigger Binding="{Binding SelectedPoint.Position.Target}" Value="{x:Static device:TeachingTarget.BoltPreliminaryPosition}">
-                                                            <Setter Property="Text" Value="{Binding SelectedPoint.Position.Bolt.PreliminaryFeedSeconds, UpdateSourceTrigger=LostFocus, ValidatesOnExceptions=True}"/>
-                                                        </DataTrigger>
-                                                    </Style.Triggers>
-                                                </Style>
-                                            </TextBox.Style>
-                                        </TextBox>
-                                    </StackPanel>
+                                <Grid HorizontalAlignment="Left" Grid.IsSharedSizeScope="True">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" SharedSizeGroup="FeedStage"/><ColumnDefinition Width="105"/><ColumnDefinition Width="100"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
+                                    </Grid.RowDefinitions>
+                                    <TextBlock Grid.Column="1" Text="{ui:Text 'Descent (mm)'}" Margin="0,0,8,4"/>
+                                    <TextBlock Grid.Column="2" Text="{ui:Text 'Time (s)'}" Margin="0,0,0,4"/>
+                                    <Grid Grid.Row="1" Grid.ColumnSpan="3" Margin="0,0,0,4">
+                                        <Grid.Style>
+                                            <Style TargetType="Grid">
+                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding SelectedPoint.Position.Bolt.Head}" Value="{x:Static core:FasteningHead.Pickup}">
+                                                        <Setter Property="Visibility" Value="Visible"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Grid.Style>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" SharedSizeGroup="FeedStage"/><ColumnDefinition Width="105"/><ColumnDefinition Width="100"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="{ui:Text 'Pre-tightening'}" Margin="0,0,12,0" VerticalAlignment="Center"/>
+                                        <TextBox x:Name="PreliminaryFeedDistanceInput" Grid.Column="1" Margin="0,0,8,0" ToolTip="{ui:Text '0 = no movement'}" Text="{Binding SelectedPoint.Position.Bolt.PreliminaryFeedDistance, UpdateSourceTrigger=LostFocus, ValidatesOnExceptions=True}"/>
+                                        <TextBox x:Name="PreliminaryFeedSecondsInput" Grid.Column="2" Text="{Binding SelectedPoint.Position.Bolt.PreliminaryFeedSeconds, UpdateSourceTrigger=LostFocus, ValidatesOnExceptions=True}"/>
+                                    </Grid>
+                                    <TextBlock Grid.Row="2" Text="{ui:Text 'Final tightening'}" Margin="0,0,12,0" VerticalAlignment="Center"/>
+                                    <TextBox Grid.Row="2" Grid.Column="1" x:Name="FasteningFeedDistanceInput" Margin="0,0,8,0" ToolTip="{ui:Text '0 = no movement'}" Text="{Binding SelectedPoint.Position.Bolt.FeedDistance, UpdateSourceTrigger=LostFocus, ValidatesOnExceptions=True}"/>
+                                    <TextBox Grid.Row="2" Grid.Column="2" x:Name="FasteningFeedSecondsInput" Text="{Binding SelectedPoint.Position.Bolt.FeedSeconds, UpdateSourceTrigger=LostFocus, ValidatesOnExceptions=True}"/>
                                 </Grid>
                             </StackPanel>
                         </Border>
@@ -319,7 +294,6 @@
                             <Button x:Name="LiveCameraButton" Command="{Binding ToggleLiveViewCommand}" Margin="0,0,8,4" MinWidth="118" Padding="12,7">
                                 <Button.Style>
                                     <Style TargetType="Button" BasedOn="{StaticResource PrimaryButtonStyle}">
-                                        <Setter Property="IsEnabled" Value="{Binding IsToggleLiveViewAllowed}"/>
                                         <Setter Property="Content" Value="{ui:Text 'Start Live'}"/>
                                         <Style.Triggers>
                                             <DataTrigger Binding="{Binding Inspection.IsLiveView}" Value="True">
@@ -344,10 +318,9 @@
                                 <TextBlock Text="{ui:Text 'Light (0–255)'}" VerticalAlignment="Center" Margin="0,0,6,0"/>
                                 <TextBox x:Name="LiveLightInput" Width="55" Margin="0,0,8,0"
                                     Text="{Binding LiveLightLevel, UpdateSourceTrigger=PropertyChanged, ValidatesOnExceptions=True}"/>
-                                <Button Content="{ui:Text 'Apply Light'}" Command="{Binding ApplyLightCommand}" Padding="12,7">
+                                <Button x:Name="ApplyLightButton" Content="{ui:Text 'Apply Light'}" Command="{Binding ApplyLightCommand}" Padding="12,7">
                                     <Button.Style>
                                         <Style TargetType="Button" BasedOn="{StaticResource SecondaryButtonStyle}">
-                                            <Setter Property="IsEnabled" Value="{Binding IsApplyLightAllowed}"/>
                                             <Style.Triggers>
                                                 <DataTrigger Binding="{Binding ElementName=LiveLightInput, Path=(Validation.HasError)}" Value="True">
                                                     <Setter Property="IsEnabled" Value="False"/>
@@ -520,9 +493,9 @@
                                                 <DataTrigger Binding="{Binding ElementName=LiveLightInput, Path=(Validation.HasError)}" Value="True"><Setter Property="IsEnabled" Value="False"/></DataTrigger>
                                             </Style.Triggers>
                                         </Style></WrapPanel.Style>
-                                        <Button Content="{ui:Text 'Register mark'}" Command="{Binding RegisterFiducialCommand}" IsEnabled="{Binding IsFiducialCaptureAllowed}"
+                                        <Button x:Name="RegisterMarkButton" Content="{ui:Text 'Register mark'}" Command="{Binding RegisterFiducialCommand}"
                                             Style="{StaticResource PrimaryButtonStyle}" Padding="12,7" Margin="0,0,8,4"/>
-                                        <Button Content="{ui:Text 'Find mark'}" Command="{Binding FindFiducialCommand}" IsEnabled="{Binding IsFiducialCaptureAllowed}"
+                                        <Button x:Name="FindMarkButton" Content="{ui:Text 'Find mark'}" Command="{Binding FindFiducialCommand}"
                                             Style="{StaticResource SecondaryButtonStyle}" Padding="12,7" Margin="0,0,8,4"/>
                                         <Button x:Name="CheckAlignmentButton" Content="{ui:Text 'Check both marks'}" Command="{Binding CheckAlignmentCommand}"
                                             Style="{StaticResource SecondaryButtonStyle}" Padding="12,7" Margin="0,0,8,4"/>
@@ -533,7 +506,6 @@
                                     <WrapPanel Margin="0,2,0,10">
                                         <Button x:Name="TeachingProbeButton" Command="{Binding InspectionProbe.ToggleOutputCommand}" MinWidth="96" Padding="12,7" Margin="0,0,14,0">
                                             <Button.Style><Style TargetType="Button" BasedOn="{StaticResource SecondaryButtonStyle}">
-                                                <Setter Property="IsEnabled" Value="{Binding InspectionProbe.IsToggleOutputAllowed}"/>
                                                 <Setter Property="Content" Value="{ui:Text 'Lower LVDT'}"/>
                                                 <Style.Triggers>
                                                     <DataTrigger Binding="{Binding InspectionProbe.Io.IsOn}" Value="True"><Setter Property="Content" Value="{ui:Text 'Raise LVDT'}"/></DataTrigger>
@@ -593,7 +565,7 @@
                     <WrapPanel Grid.Row="2" HorizontalAlignment="Right" Margin="0,10,0,0">
                         <ui:RecordPositionButton Content="{ui:Text 'Update inspection XY'}" Command="{Binding RecordInspectionBoltPositionCommand}"
                             ToolTip="{ui:Text 'Measure both fiducials, then return here to record XY'}" ToolTipService.ShowOnDisabled="True"
-                            IsEnabled="{Binding IsRecordInspectionBoltPositionAllowed}" Padding="12,8" Margin="0,0,8,0">
+                            Padding="12,8" Margin="0,0,8,0">
                             <ui:RecordPositionButton.Style>
                                 <Style TargetType="ui:RecordPositionButton" BasedOn="{StaticResource SecondaryButtonStyle}">
                                     <Setter Property="Visibility" Value="Collapsed"/>
@@ -609,7 +581,6 @@
                             MinWidth="150" Padding="12,8" Margin="0,0,8,0">
                             <ui:RecordPositionButton.Style>
                                 <Style TargetType="ui:RecordPositionButton" BasedOn="{StaticResource PrimaryButtonStyle}">
-                                    <Setter Property="IsEnabled" Value="{Binding IsTeachCurrentPositionAllowed}"/>
                                     <Setter Property="Content" Value="{ui:Text 'Record Position'}"/>
                                     <Style.Triggers>
                                         <DataTrigger Binding="{Binding IsFiducialSelected}" Value="True">
@@ -645,18 +616,15 @@
                                 </Style>
                             </ui:RecordPositionButton.Style>
                         </ui:RecordPositionButton>
-                        <ui:MoveToPositionButton Content="{ui:Text 'Move to Selected Point'}" Command="{Binding MoveToPointCommand}" MinWidth="150" Padding="12,8">
+                        <ui:MoveToPositionButton Command="{Binding MoveToPointCommand}"
+                                                 MinWidth="150" Padding="12,8">
                             <ui:MoveToPositionButton.Style>
                                 <Style TargetType="ui:MoveToPositionButton" BasedOn="{StaticResource SecondaryButtonStyle}">
-                                    <Setter Property="IsEnabled" Value="{Binding IsMoveToPointAllowed}"/>
+                                    <Setter Property="Content" Value="{ui:Text 'Move to Selected Point'}"/>
                                     <Style.Triggers>
-                                        <MultiDataTrigger>
-                                            <MultiDataTrigger.Conditions>
-                                                <Condition Binding="{Binding ElementName=FasteningZOffsetInput, Path=(Validation.HasError)}" Value="True"/>
-                                                <Condition Binding="{Binding SelectedPoint.Position.Target}" Value="{x:Static device:TeachingTarget.BoltPosition}"/>
-                                            </MultiDataTrigger.Conditions>
-                                            <Setter Property="IsEnabled" Value="False"/>
-                                        </MultiDataTrigger>
+                                        <DataTrigger Binding="{Binding SelectedPoint.Position.Target}" Value="{x:Static device:TeachingTarget.BoltPosition}">
+                                            <Setter Property="Content" Value="{ui:Text 'Move to final tightening start'}"/>
+                                        </DataTrigger>
                                     </Style.Triggers>
                                 </Style>
                             </ui:MoveToPositionButton.Style>
@@ -673,7 +641,7 @@
                     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                         <StackPanel>
                             <ui:TeachingMotionView/>
-                            <Button Content="{ui:Text 'Safe Z → Raise Pickup Head'}" Command="{Binding ReturnFromPickupCommand}" IsEnabled="{Binding IsReturnFromPickupAllowed}"
+                            <Button Content="{ui:Text 'Return from pickup'}" Command="{Binding ReturnFromPickupCommand}"
                                 Margin="0,8,0,0">
                                 <Button.Style>
                                     <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">

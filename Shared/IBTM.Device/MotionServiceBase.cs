@@ -17,8 +17,12 @@ public abstract class MotionServiceBase : IXyMotion
 
     public static bool IsReadyAndStopped(IMotionFeedback motion)
     {
-        return motion.IsReady && !motion.IsMoving && motion.Axes.All(axis => motion.GetAxisState(axis)
-            is { Homed: true, ServoOn: true, Alarm: false, Emergency: false, InMotion: false, InPosition: true });
+        return motion.IsReady && !motion.IsMoving && motion.Axes.All(axis => IsReadyAndStopped(motion.GetAxisState(axis)));
+    }
+
+    public static bool IsReadyAndStopped(AxisState? state)
+    {
+        return state is { Homed: true, ServoOn: true, Alarm: false, Emergency: false, InMotion: false, InPosition: true };
     }
 
     private int _activeMotions;

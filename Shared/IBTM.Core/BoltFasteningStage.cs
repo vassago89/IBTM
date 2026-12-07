@@ -4,7 +4,7 @@ namespace IBTM.Core;
 
 public enum BoltFasteningStage
 {
-    [Description("1-stage fastening")]
+    [Description("Final tightening")]
     Single,
 
     [Description("Pre-tightening")]
@@ -13,6 +13,7 @@ public enum BoltFasteningStage
     [Description("Final tightening")]
     Final,
 
+    // Stored in historical bolt results and torque curves.
     [Description("Final tightening before retightening")]
     FinalBeforeRetightening,
 

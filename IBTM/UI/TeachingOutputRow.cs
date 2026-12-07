@@ -1,12 +1,13 @@
+using System.ComponentModel;
 using System.Threading;
 using System.Threading.Tasks;
-using CommunityToolkit.Mvvm.ComponentModel;
+using System.Windows;
 using CommunityToolkit.Mvvm.Input;
 using IBTM.Device;
 
 namespace IBTM.UI;
 
-public sealed class TeachingOutputRow : ObservableObject
+public sealed class TeachingOutputRow
 {
     private readonly MachineController _machine;
 
@@ -14,10 +15,11 @@ public sealed class TeachingOutputRow : ObservableObject
         IoOutputStatus io,
         MachineController machine)
     {
-        ToggleOutputCommand = new AsyncRelayCommand(ToggleOutputAsync);
-
         _machine = machine;
         Io = io;
+        ToggleOutputCommand = new AsyncRelayCommand(ToggleOutputAsync, () => IsToggleOutputAllowed);
+        if (io.Signal == OutputIo.InspectionProbeDown)
+            io.PropertyChanged += OnProbeChanged;
     }
 
     public IoOutputStatus Io { get; }
@@ -35,7 +37,16 @@ public sealed class TeachingOutputRow : ObservableObject
 
     internal void Refresh()
     {
-        OnPropertyChanged(nameof(IsToggleOutputAllowed));
+        if (Application.Current?.Dispatcher is { } dispatcher && !dispatcher.CheckAccess())
+            _ = dispatcher.BeginInvoke(ToggleOutputCommand.NotifyCanExecuteChanged);
+        else
+            ToggleOutputCommand.NotifyCanExecuteChanged();
+    }
+
+    private void OnProbeChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(Io.IsOn))
+            Refresh();
     }
 
     public IAsyncRelayCommand ToggleOutputCommand { get; }

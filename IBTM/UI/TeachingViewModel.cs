@@ -75,6 +75,10 @@ public enum TeachingMotionHint
     NgPickupPositionRequired,
     [Description("Register both fiducials")]
     RegisterFiducials,
+    [Description("Set camera resolution")]
+    SetCameraResolution,
+    [Description("Lower the inspection backup before measuring")]
+    LowerInspectionBackup,
 }
 
 public enum ManualControlBlock
@@ -177,37 +181,37 @@ public partial class TeachingViewModel : ObservableObject
             HardwareArea.BoltFastening,
             HardwareArea.InspectionGantry,
         ];
-        FasteningHeads = [FasteningHead.Pickup, FasteningHead.Shooting];
         HeatSinkSlots = Enum.GetValues<HeatSinkSlot>();
 
         State = state;
         Machine = machine;
+        RecipeEditor = recipeEditor;
         Operations = operations;
         _store = store;
         _images = images;
 
-        TeachCurrentPositionCommand = new AsyncRelayCommand(TeachCurrentPositionAsync);
-        RecordInspectionBoltPositionCommand = new AsyncRelayCommand(RecordInspectionBoltPositionAsync);
-        MoveToPointCommand = new AsyncRelayCommand(MoveToPointAsync);
+        TeachCurrentPositionCommand = new AsyncRelayCommand(TeachCurrentPositionAsync, () => IsTeachCurrentPositionAllowed);
+        RecordInspectionBoltPositionCommand = new AsyncRelayCommand(RecordInspectionBoltPositionAsync, () => IsRecordInspectionBoltPositionAllowed);
+        MoveToPointCommand = new AsyncRelayCommand(MoveToPointAsync, () => IsMoveToPointAllowed);
         JogCommand = new AsyncRelayCommand<TeachingDirection>(JogAsync);
         StepCommand = new AsyncRelayCommand<TeachingDirection>(StepAsync);
         JogStopCommand = new RelayCommand(JogStop);
-        HomeCommand = new AsyncRelayCommand(HomeAsync);
-        MoveToHorizontalZCommand = new AsyncRelayCommand(MoveToHorizontalZAsync);
+        HomeCommand = new AsyncRelayCommand(HomeAsync, () => IsHomeAllowed);
+        MoveToHorizontalZCommand = new AsyncRelayCommand(MoveToHorizontalZAsync, () => IsMoveToHorizontalZAllowed);
 
-        ToggleLiveViewCommand = new AsyncRelayCommand(ToggleLiveViewAsync);
-        RegisterFiducialCommand = new AsyncRelayCommand(RegisterFiducialAsync);
-        FindFiducialCommand = new AsyncRelayCommand(FindFiducialAsync);
+        ToggleLiveViewCommand = new AsyncRelayCommand(ToggleLiveViewAsync, () => IsToggleLiveViewAllowed);
+        RegisterFiducialCommand = new AsyncRelayCommand(RegisterFiducialAsync, () => IsFiducialCaptureAllowed && RecipeEditor.IsSaveAllowed);
+        FindFiducialCommand = new AsyncRelayCommand(FindFiducialAsync, () => IsFiducialCaptureAllowed);
         CheckAlignmentCommand = new AsyncRelayCommand(CheckAlignmentAsync, () => IsAlignmentTestAllowed);
         MeasureHeightCommand = new AsyncRelayCommand(MeasureHeightAsync, () => IsHeightTestAllowed);
         StopInspectionTestCommand = new RelayCommand(StopInspectionTest, () => IsInspectionTestRunning);
-        ApplyLightCommand = new AsyncRelayCommand(ApplyLightAsync);
-        AddBoltPointCommand = new AsyncRelayCommand(AddBoltPointAsync);
-        RemoveBoltPointCommand = new RelayCommand(RemoveBoltPoint);
-        MoveFasteningEarlierCommand = new RelayCommand(MoveFasteningEarlier);
-        MoveFasteningLaterCommand = new RelayCommand(MoveFasteningLater);
-        SaveCommand = new AsyncRelayCommand(SaveAsync);
-        ReturnFromPickupCommand = new AsyncRelayCommand(ReturnFromPickupAsync);
+        ApplyLightCommand = new AsyncRelayCommand(ApplyLightAsync, () => IsApplyLightAllowed);
+        AddBoltPointCommand = new AsyncRelayCommand(AddBoltPointAsync, () => IsAddBoltPointAllowed);
+        RemoveBoltPointCommand = new RelayCommand(RemoveBoltPoint, () => IsRemoveBoltPointAllowed);
+        MoveFasteningEarlierCommand = new RelayCommand(MoveFasteningEarlier, () => IsFasteningMoveAllowed(-1));
+        MoveFasteningLaterCommand = new RelayCommand(MoveFasteningLater, () => IsFasteningMoveAllowed(1));
+        SaveCommand = new AsyncRelayCommand(SaveAsync, () => IsSaveAllowed);
+        ReturnFromPickupCommand = new AsyncRelayCommand(ReturnFromPickupAsync, () => IsReturnFromPickupAllowed);
 
         _commands = [
             ToggleLiveViewCommand,
@@ -240,7 +244,6 @@ public partial class TeachingViewModel : ObservableObject
             if (input.Signal is InputIo.InspectionHeatSink1Present or InputIo.InspectionHeatSink2Present)
                 input.PropertyChanged += OnInspectionCarrierChanged;
         }
-        RecipeEditor = recipeEditor;
         Recipes = recipes;
         LiveLightLevel = Recipes.Current.BoltInspection.LightLevel;
         CarrierImages = [];
@@ -261,12 +264,7 @@ public partial class TeachingViewModel : ObservableObject
     private void OnRecipeEditorChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName is nameof(RecipeEditor.IsSaveAllowed) or nameof(IAsyncRelayCommand.IsRunning))
-            OnPropertyChanged(nameof(IsSaveAllowed));
-        if (e.PropertyName != nameof(RecipeEditor.IsSaveAllowed))
-            return;
-        OnPropertyChanged(nameof(IsTeachCurrentPositionAllowed));
-        OnPropertyChanged(nameof(IsFiducialCaptureAllowed));
-        OnPropertyChanged(nameof(IsAddBoltPointAllowed));
+            RefreshManualControls();
     }
 
     [ObservableProperty]
@@ -498,9 +496,7 @@ public partial class TeachingViewModel : ObservableObject
         StopInspectionTestCommand.NotifyCanExecuteChanged();
         CheckAlignmentCommand.NotifyCanExecuteChanged();
         MeasureHeightCommand.NotifyCanExecuteChanged();
-        OnPropertyChanged(nameof(IsToggleLiveViewAllowed));
-        OnPropertyChanged(nameof(IsApplyLightAllowed));
-        OnPropertyChanged(nameof(IsFiducialCaptureAllowed));
+        ToggleLiveViewCommand.NotifyCanExecuteChanged();
     }
 
     private void RefreshManualControls()
@@ -520,7 +516,7 @@ public partial class TeachingViewModel : ObservableObject
             _ = RequestCameraStopAsync();
         }
 
-        OnPropertyChanged(nameof(IsHomeAllowed));
+        HomeCommand.NotifyCanExecuteChanged();
         OnPropertyChanged(nameof(IsJogXAllowed));
         OnPropertyChanged(nameof(IsJogYAllowed));
         OnPropertyChanged(nameof(IsJogZAllowed));
@@ -530,26 +526,27 @@ public partial class TeachingViewModel : ObservableObject
         OnPropertyChanged(nameof(IsStepYPlusAllowed));
         OnPropertyChanged(nameof(IsStepZMinusAllowed));
         OnPropertyChanged(nameof(IsStepZPlusAllowed));
-        OnPropertyChanged(nameof(IsMoveToHorizontalZAllowed));
+        MoveToHorizontalZCommand.NotifyCanExecuteChanged();
         foreach (var row in TeachingIoGroups.SelectMany(group => group.Outputs))
             row.Refresh();
-        OnPropertyChanged(nameof(IsTeachCurrentPositionAllowed));
-        OnPropertyChanged(nameof(IsMoveToPointAllowed));
-        OnPropertyChanged(nameof(IsRecordInspectionBoltPositionAllowed));
+        TeachCurrentPositionCommand.NotifyCanExecuteChanged();
+        MoveToPointCommand.NotifyCanExecuteChanged();
+        RecordInspectionBoltPositionCommand.NotifyCanExecuteChanged();
         OnPropertyChanged(nameof(ManualBlock));
         OnPropertyChanged(nameof(MotionHint));
-        OnPropertyChanged(nameof(IsSaveAllowed));
-        OnPropertyChanged(nameof(IsReturnFromPickupAllowed));
-        OnPropertyChanged(nameof(IsToggleLiveViewAllowed));
-        OnPropertyChanged(nameof(IsApplyLightAllowed));
+        SaveCommand.NotifyCanExecuteChanged();
+        ReturnFromPickupCommand.NotifyCanExecuteChanged();
+        RefreshCameraCommands();
         OnPropertyChanged(nameof(IsAddBoltPointAllowed));
-        OnPropertyChanged(nameof(IsFiducialCaptureAllowed));
-        OnPropertyChanged(nameof(IsRemoveBoltPointAllowed));
+        AddBoltPointCommand.NotifyCanExecuteChanged();
+        RegisterFiducialCommand.NotifyCanExecuteChanged();
+        FindFiducialCommand.NotifyCanExecuteChanged();
+        RemoveBoltPointCommand.NotifyCanExecuteChanged();
         OnPropertyChanged(nameof(IsHeightTestSelected));
         CheckAlignmentCommand.NotifyCanExecuteChanged();
         MeasureHeightCommand.NotifyCanExecuteChanged();
-        OnPropertyChanged(nameof(IsMoveFasteningEarlierAllowed));
-        OnPropertyChanged(nameof(IsMoveFasteningLaterAllowed));
+        MoveFasteningEarlierCommand.NotifyCanExecuteChanged();
+        MoveFasteningLaterCommand.NotifyCanExecuteChanged();
     }
 
     [ObservableProperty]
@@ -616,8 +613,6 @@ public partial class TeachingViewModel : ObservableObject
     [ObservableProperty]
     public partial string? SaveError { get; set; }
 
-    public FasteningHead[] FasteningHeads { get; }
-
     public HeatSinkSlot[] HeatSinkSlots { get; }
 
     public HeatSinkSlot? SelectedBarcode => SelectedPoint?.Position.Target == TeachingTarget.DataMatrix ? SelectedPcb : null;
@@ -673,13 +668,11 @@ public partial class TeachingViewModel : ObservableObject
             ],
             HardwareArea.BoltFastening => [
                 Point(TeachingTarget.SafeZ, TeachMode.ZOnly),
-                Point(TeachingTarget.ShootingHeadPreliminaryZ, TeachMode.ZOnly),
-                Point(TeachingTarget.ShootingHeadFasteningZ, TeachMode.ZOnly),
+                Point(TeachingTarget.PickupHeadPreliminaryZ, TeachMode.ZOnly),
                 Point(TeachingTarget.PickupHeadFasteningZ, TeachMode.ZOnly),
+                Point(TeachingTarget.ShootingHeadFasteningZ, TeachMode.ZOnly),
                 Point(TeachingTarget.BoltPickup, TeachMode.Full),
                 .. bolts.Select(bolt => Point(TeachingTarget.BoltPosition, TeachMode.XYOnly, bolt)),
-                .. bolts.Where(bolt => bolt.Head == FasteningHead.Pickup)
-                    .Select(bolt => Point(TeachingTarget.BoltPreliminaryPosition, TeachMode.XYOnly, bolt)),
                 Point(TeachingTarget.BackupTransferHeight, TeachMode.ZOnly),
                 Point(TeachingTarget.BackupFasteningHeight, TeachMode.ZOnly),
             ],
@@ -702,7 +695,6 @@ public partial class TeachingViewModel : ObservableObject
             {
                 TeachingTarget.DataMatrix => 0,
                 TeachingTarget.BoltPosition or TeachingTarget.BoltReference => 1,
-                TeachingTarget.BoltPreliminaryPosition => 2,
                 TeachingTarget.BackupTransferHeight or TeachingTarget.BackupFasteningHeight => 4,
                 _ => 3,
             })
@@ -711,7 +703,7 @@ public partial class TeachingViewModel : ObservableObject
             .ToArray();
         if (IsFasteningSelected && selectedTarget == TeachingTarget.BoltReference)
             selectedTarget = TeachingTarget.BoltPosition;
-        else if (IsInspectionSelected && selectedTarget is TeachingTarget.BoltPosition or TeachingTarget.BoltPreliminaryPosition)
+        else if (IsInspectionSelected && selectedTarget == TeachingTarget.BoltPosition)
             selectedTarget = TeachingTarget.BoltReference;
         SelectedPoint = FilteredPoints.FirstOrDefault(
             point => selectedBolt is not null
@@ -809,13 +801,15 @@ public partial class TeachingViewModel : ObservableObject
     private bool IsInspectionCaptureAllowed => State.SetupEditingEnabled && IsInspectionSelected
         && !State.IsRunning
         && Machine.IsManualMotionReady(ActiveMotionGroup, live: false)
-        && Motion.Axes.Values.All(axis => axis.State is { InMotion: false, InPosition: true })
-        && RecipeEditor.IsSaveAllowed;
+        && Motion.Axes.Values.All(axis => axis.State is { InMotion: false, InPosition: true });
 
     private bool AreTeachingMarksRegistered => Recipes.Current.BoltInspection.GetFiducials(SelectedPcb)
         is { First.IsRegistered: true, Second.IsRegistered: true };
 
-    public bool IsAddBoltPointAllowed => IsInspectionCaptureAllowed && AreTeachingMarksRegistered && Inspection.IsHorizontalMoveAllowed;
+    private bool IsTeachingAlignmentReady => _settings.InspectionGantry.CameraResolution.HasValue && AreTeachingMarksRegistered;
+
+    public bool IsAddBoltPointAllowed => IsInspectionCaptureAllowed && RecipeEditor.IsSaveAllowed
+        && IsTeachingAlignmentReady && Inspection.IsHorizontalMoveAllowed;
 
     public IRelayCommand RemoveBoltPointCommand { get; }
 
@@ -861,7 +855,7 @@ public partial class TeachingViewModel : ObservableObject
     }
 
     public bool IsRecordInspectionBoltPositionAllowed => SelectedPoint is { Position.Target: TeachingTarget.BoltReference } point
-        && IsInspectionSelected && AreTeachingMarksRegistered && State.SetupEditingEnabled && !State.IsRunning
+        && IsInspectionSelected && IsTeachingAlignmentReady && State.SetupEditingEnabled && !State.IsRunning
         && Machine.IsManualMotionReady(MotionGroup.InspectionGantry, live: false) && Inspection.IsHorizontalMoveAllowed
         && IsReadTeachingPositionAllowed(point, live: false);
 
@@ -1142,8 +1136,13 @@ public partial class TeachingViewModel : ObservableObject
                     return TeachingMotionHint.RaiseNgPickup;
                 case MotionGroup.InspectionGantry when !Inspection.IsHorizontalMoveAllowed:
                     return TeachingMotionHint.InspectionXyBlocked;
+                case MotionGroup.InspectionGantry when (IsFiducialSelected || SelectedPoint?.UsesFiducialAlignment == true)
+                    && _settings.InspectionGantry.CameraResolution is null:
+                    return TeachingMotionHint.SetCameraResolution;
                 case MotionGroup.InspectionGantry when SelectedPoint is { UsesFiducialAlignment: true } && !AreTeachingMarksRegistered:
                     return TeachingMotionHint.RegisterFiducials;
+                case MotionGroup.InspectionGantry when IsHeightTestSelected && Inspection.Station.BackupPlate != StationCylinderState.Down:
+                    return TeachingMotionHint.LowerInspectionBackup;
                 default:
                     return TeachingMotionHint.None;
             }
@@ -1221,9 +1220,6 @@ public partial class TeachingViewModel : ObservableObject
     public bool IsStepYPlusAllowed => IsStepAllowed(TeachingDirection.YPlus);
     public bool IsStepZMinusAllowed => IsStepAllowed(TeachingDirection.ZMinus);
     public bool IsStepZPlusAllowed => IsStepAllowed(TeachingDirection.ZPlus);
-
-    public bool IsMoveFasteningEarlierAllowed => IsFasteningMoveAllowed(-1);
-    public bool IsMoveFasteningLaterAllowed => IsFasteningMoveAllowed(1);
 
     public IAsyncRelayCommand<TeachingDirection> JogCommand { get; }
 
@@ -1643,9 +1639,7 @@ public partial class TeachingViewModel : ObservableObject
                     return _pcbSupply.IsMoveToTeachingPositionAllowed(point.Position);
             }
             var position = point.Position;
-            if (position.Target == TeachingTarget.BoltPreliminaryPosition && _settings.BoltFastening.ShootingPreliminaryZ is null)
-                return false;
-            if (point.UsesFiducialAlignment && !AreTeachingMarksRegistered)
+            if (point.UsesFiducialAlignment && !IsTeachingAlignmentReady)
                 return false;
             return (position.Mode == TeachMode.ZOnly || IsHorizontalMoveAllowed) && position.HasPosition;
         }
@@ -1725,13 +1719,13 @@ public partial class TeachingViewModel : ObservableObject
         is TeachingTarget.BoltReference or TeachingTarget.HeightReference1
             or TeachingTarget.HeightReference2 or TeachingTarget.HeightReference3;
 
-    public bool IsAlignmentTestAllowed => IsInspectionSelected && !State.IsRunning
+    public bool IsAlignmentTestAllowed => IsInspectionSelected && IsTeachingAlignmentReady && !State.IsRunning
         && Machine.IsManualMotionReady(MotionGroup.InspectionGantry, live: false)
         && Inspection.IsHorizontalMoveAllowed;
 
-    public bool IsHeightTestAllowed => IsHeightTestSelected && AreTeachingMarksRegistered && !State.IsRunning
+    public bool IsHeightTestAllowed => IsHeightTestSelected && IsTeachingAlignmentReady && !State.IsRunning
         && Machine.IsManualMotionReady(MotionGroup.InspectionGantry, live: false)
-        && SelectedPoint?.Coordinates is not null;
+        && SelectedPoint?.Coordinates is not null && Inspection.Station.BackupPlate == StationCylinderState.Down;
 
     [ObservableProperty]
     public partial string? HeightTestResult { get; private set; }
@@ -1806,9 +1800,8 @@ public partial class TeachingViewModel : ObservableObject
             throw new InvalidOperationException(UiText.Get("Inspection target changed"));
         InspectionTestMessage = null;
         var (first, second) = (alignment.First, alignment.Second);
-        var dx = (first.Measured.X + second.Measured.X - first.Reference.X - second.Reference.X) / 2;
-        var dy = (first.Measured.Y + second.Measured.Y - first.Reference.Y - second.Reference.Y) / 2;
-        AlignmentTestResult = UiText.Format($"Mark midpoint: X {dx:+0.###;-0.###;0} mm / Y {dy:+0.###;-0.###;0} mm / Rotation {alignment.AngleDegrees:+0.###;-0.###;0}°")
+        var offset = alignment.MidpointOffsetMm;
+        AlignmentTestResult = UiText.Format($"Mark midpoint: X {offset.X:+0.###;-0.###;0} mm / Y {offset.Y:+0.###;-0.###;0} mm / Rotation {alignment.AngleDegrees:+0.###;-0.###;0}°")
             + "   " + UiText.Format($"Mark 1 score {first.MatchScore:0.##} · Mark 2 score {second.MatchScore:0.##}");
         return alignment;
     }
@@ -1925,8 +1918,8 @@ public partial class TeachingViewModel : ObservableObject
             return UiText.Format($"Fiducial 1: {Status(marks.First)} / Fiducial 2: {Status(marks.Second)}");
         }
     }
-    public bool IsFiducialCaptureAllowed => IsFiducialSelected && IsTeachCurrentPositionAllowed
-        && !State.IsRunningFor(includeOperations: true);
+    public bool IsFiducialCaptureAllowed => IsFiducialSelected && _settings.InspectionGantry.CameraResolution.HasValue
+        && IsInspectionCaptureAllowed;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CameraImage))]
@@ -1952,7 +1945,14 @@ public partial class TeachingViewModel : ObservableObject
     {
         if (!IsFiducialCaptureAllowed || SelectedPoint is not { Fiducial: { } mark } point)
             return;
+        if (registering && !RecipeEditor.IsSaveAllowed)
+        {
+            FiducialMessage = null;
+            SaveError = UiText.Get("Enter a recipe name before saving.");
+            return;
+        }
         var pcb = SelectedPcb;
+        var context = $"teaching {(registering ? "register" : "find")}/{Recipes.Current.Name}/{pcb}/{point.ReferencePhotoTarget}";
         var viewToken = _viewCancellation.Token;
         var activeToken = cancellationToken;
         try
@@ -1967,12 +1967,14 @@ public partial class TeachingViewModel : ObservableObject
             activeToken = operation.Token;
             await _cameraStop;
             operation.Token.ThrowIfCancellationRequested();
-            var captured = await Inspection.CaptureCarrierImageAsync(operation.Token, LiveLightLevel);
+            var lightLevel = LiveLightLevel;
+            _logger.LogInformation("Fiducial teaching capture requested {Context}: light={Light}.", context, lightLevel);
+            var captured = await Inspection.CaptureCarrierImageAsync(operation.Token, lightLevel);
             FiducialImage = InspectionPreviewViewModel.CreateBitmap(captured.Frame);
             var learnContour = registering || mark.Contour.Length < 5;
             var resolution = _settings.InspectionGantry.CameraResolution
                 ?? throw new InvalidOperationException(UiText.Get("Set camera resolution"));
-            var found = await Task.Run(() => FiducialDetector.Detect(captured.Frame, mark, resolution, learnContour), operation.Token);
+            var (found, offset) = await Task.Run(() => Inspection.DetectFiducial(captured, mark, resolution, context, learnContour), operation.Token);
             operation.Token.ThrowIfCancellationRequested();
             DetectedFiducial = found;
             if (registering)
@@ -1993,16 +1995,17 @@ public partial class TeachingViewModel : ObservableObject
                     CarrierImages = images;
                     SaveError = null;
                     FiducialMessage = UiText.Get("Contour registered and saved");
+                    _logger.LogInformation("Fiducial saved {Context}: taught XY=({X:F3}, {Y:F3}) mm.", context, center.X, center.Y);
                 }
                 else
                 {
                     SaveError = RecipeEditor.Error ?? UiText.Get("Cancelled");
+                    _logger.LogWarning("Fiducial save failed {Context}: {Reason}.", context, SaveError);
                     return;
                 }
             }
             else
             {
-                var offset = _settings.InspectionGantry.GetImageCenterOffsetMm(found.Center, captured.Frame.Width, captured.Frame.Height);
                 FiducialMessage = $"ΔX {offset.X:0.###}  ΔY {offset.Y:0.###} mm";
                 if (found.MatchScore is { } score)
                     FiducialMessage += $"   {UiText.Get("Match score")} {score:0.##}   {UiText.Get("Shape error")} {found.ShapeError:F5}";
@@ -2012,16 +2015,15 @@ public partial class TeachingViewModel : ObservableObject
         }
         catch (OperationCanceledException) when (activeToken.IsCancellationRequested || viewToken.IsCancellationRequested)
         {
+            _logger.LogInformation("Fiducial cancelled {Context}.", context);
         }
         catch (FiducialDetectionException exception)
         {
             CameraError = UiText.Get(exception);
-            _logger.LogWarning("Fiducial {Operation} failed on {Pcb}/{Mark}: {Reason}",
-                registering ? "registration" : "search", pcb, point.Name, CameraError);
         }
         catch (Exception exception)
         {
-            _logger.LogError(exception, "Fiducial teaching failed.");
+            _logger.LogError(exception, "Fiducial teaching failed {Context}.", context);
             CameraError = UiText.Get(exception);
         }
     }
@@ -2175,7 +2177,7 @@ public partial class TeachingViewModel : ObservableObject
             var index = images.FindIndex(tile =>
                 tile.Metadata.IsForTarget(point.Inspection.HeatSink, point.Inspection.Bolt?.Id));
             var previous = index >= 0 ? images[index].Metadata : null;
-            if (!recordPosition && previous is null)
+            if (barcode && !recordPosition && previous?.Center is null)
             {
                 CameraError = UiText.Get("No reference image");
                 return false;
@@ -2183,7 +2185,7 @@ public partial class TeachingViewModel : ObservableObject
             var metadata = new CarrierImageTile
             {
                 Number = previous?.Number ?? (images.Count == 0 ? 1 : images.Max(tile => tile.Metadata.Number) + 1),
-                Center = barcode ? (recordPosition ? reference : previous!.Center) : null,
+                Center = barcode ? (recordPosition ? reference : previous?.Center) : null,
                 HeatSink = pcb,
                 BoltId = bolt?.Id,
                 IsBarcode = barcode,
@@ -2254,9 +2256,11 @@ public partial class TeachingViewModel : ObservableObject
     {
         get
         {
-            if (IsDataMatrixSelected && SelectedPoint?.Inspection?.Position is null)
+            if (SelectedPoint?.Inspection is not { } point || point.ImageCount > 1)
+                return false;
+            if (point.IsDataMatrix && point.Position is null)
                 return IsAddBoltPointAllowed;
-            return IsInspectionCaptureAllowed && (SelectedPoint?.Position.Bolt is not null || IsDataMatrixSelected);
+            return point.Position is not null && IsInspectionCaptureAllowed && RecipeEditor.IsSaveAllowed;
         }
     }
 
@@ -2345,10 +2349,19 @@ public partial class TeachingViewModel : ObservableObject
             }
         }
 
-        OnPropertyChanged(nameof(IsToggleLiveViewAllowed));
-        OnPropertyChanged(nameof(IsTeachCurrentPositionAllowed));
-        OnPropertyChanged(nameof(IsApplyLightAllowed));
+        RefreshCameraCommands();
         OnPropertyChanged(nameof(CameraImage));
+    }
+
+    private void RefreshCameraCommands()
+    {
+        if (Application.Current?.Dispatcher is { } dispatcher && !dispatcher.CheckAccess())
+        {
+            _ = dispatcher.BeginInvoke(RefreshCameraCommands);
+            return;
+        }
+        ToggleLiveViewCommand.NotifyCanExecuteChanged();
+        ApplyLightCommand.NotifyCanExecuteChanged();
     }
 
     private void UpdateLiveImage(ImageFrame frame)

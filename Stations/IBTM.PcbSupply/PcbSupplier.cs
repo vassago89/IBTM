@@ -701,7 +701,7 @@ public sealed class PcbSupplier : AutoUnit, IPcbSupplyHandoff
             foreach (var axis in _motion.Axes)
             {
                 var state = _motion.GetAxisState(axis);
-                if (state is not { Homed: true, ServoOn: true, Alarm: false, Emergency: false, InMotion: false, InPosition: true })
+                if (!MotionServiceBase.IsReadyAndStopped(state))
                     return UiText.Format($"Supply rotation blocked: {axis} axis is not ready. {state}");
             }
             var current = _motion.Position;

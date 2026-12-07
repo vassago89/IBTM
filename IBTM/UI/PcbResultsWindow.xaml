@@ -32,6 +32,7 @@
             <Setter Property="ToolTip" Value="{Binding Verdict}"/>
             <Style.Triggers>
                 <DataTrigger Binding="{Binding Result.IsComplete}" Value="False"><Setter Property="Foreground" Value="{StaticResource AccentAmberBrush}"/></DataTrigger>
+                <DataTrigger Binding="{Binding Result.Source}" Value="{x:Static core:BoltResultSource.Interrupted}"><Setter Property="Foreground" Value="{StaticResource AccentRedBrush}"/></DataTrigger>
                 <DataTrigger Binding="{Binding Result.Source}" Value="{x:Static core:BoltResultSource.DryRun}"><Setter Property="Foreground" Value="{StaticResource AccentRedBrush}"/></DataTrigger>
                 <MultiDataTrigger>
                     <MultiDataTrigger.Conditions>
@@ -247,8 +248,11 @@
                                 </StackPanel>
                             </DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
                             <DataGridTextColumn Header="{ui:Text 'Head'}" Binding="{Binding HeadLabel, Mode=OneWay}" Width="Auto" MinWidth="60"/>
-                            <DataGridTemplateColumn Header="{ui:Text 'Fasten'}" Width="110"><DataGridTemplateColumn.CellTemplate><DataTemplate DataType="{x:Type ui:PcbBoltResultView}">
-                                <TextBlock Text="{Binding Verdict}" Tag="{Binding Verdict}" Style="{StaticResource FasteningVerdict}" FontSize="13" TextWrapping="Wrap"/>
+                            <DataGridTemplateColumn Header="{ui:Text 'Result'}" Width="Auto" MinWidth="90"><DataGridTemplateColumn.CellTemplate><DataTemplate DataType="{x:Type ui:PcbBoltResultView}">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="{Binding Verdict}" Tag="{Binding Verdict}" Style="{StaticResource FasteningVerdict}" FontSize="13" VerticalAlignment="Center"/>
+                                    <TextBlock Style="{StaticResource ManualBoltResultLabel}"/>
+                                </StackPanel>
                             </DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
                             <DataGridTextColumn Header="{ui:Text 'Torque'}" Binding="{Binding Result.CompensatedTorque, StringFormat=0.###, TargetNullValue='—', FallbackValue='—'}" Width="85"/>
                             <DataGridTextColumn Header="{ui:Text 'Z feed distance (mm)'}" Binding="{Binding Result.ZFeedDistance, StringFormat=0.###, TargetNullValue='—', FallbackValue='—'}" Width="Auto" MinWidth="110"/>
@@ -304,8 +308,21 @@
                                                 ScrollViewer.HorizontalScrollBarVisibility="Auto"
                                                 CanUserAddRows="False" CanUserDeleteRows="False" CanUserReorderColumns="False" RowHeight="38">
                                                 <DataGrid.Columns>
-                                                    <DataGridTextColumn Header="{ui:Text 'Stage'}" Binding="{Binding Result.Stage, Converter={StaticResource UiTextConverter}}" Width="Auto" MinWidth="160"/>
-                                                    <DataGridTemplateColumn Header="{ui:Text 'Graph'}" Width="100">
+                                                    <DataGridTextColumn Header="{ui:Text 'Stage'}" Binding="{Binding Result.Stage, Converter={StaticResource UiTextConverter}}" Width="Auto" MinWidth="82"/>
+                                                    <DataGridTextColumn Header="{ui:Text 'Head'}" Binding="{Binding HeadLabel}" Width="Auto" MinWidth="60"/>
+                                                    <DataGridTemplateColumn Header="{ui:Text 'Result'}" Width="Auto" MinWidth="80"><DataGridTemplateColumn.CellTemplate><DataTemplate DataType="{x:Type ui:PcbBoltResultView}">
+                                                        <StackPanel Orientation="Horizontal">
+                                                            <TextBlock Text="{Binding StageVerdict}" Tag="{Binding Result.Success}" VerticalAlignment="Center">
+                                                                <TextBlock.Style><Style TargetType="TextBlock" BasedOn="{StaticResource ResultValueStyle}"><Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding Result.Source}" Value="{x:Static core:BoltResultSource.DryRun}"><Setter Property="Foreground" Value="{StaticResource AccentRedBrush}"/></DataTrigger>
+                                                                </Style.Triggers></Style></TextBlock.Style>
+                                                            </TextBlock>
+                                                            <TextBlock Style="{StaticResource ManualBoltResultLabel}"/>
+                                                        </StackPanel>
+                                                    </DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
+                                                    <DataGridTextColumn Header="{ui:Text 'Torque'}" Binding="{Binding Result.CompensatedTorque, StringFormat=0.###, TargetNullValue='—', FallbackValue='—'}" Width="95"/>
+                                                    <DataGridTextColumn Header="{ui:Text 'Z feed distance (mm)'}" Binding="{Binding Result.ZFeedDistance, StringFormat=0.###, TargetNullValue='—', FallbackValue='—'}" Width="Auto" MinWidth="110"/>
+                                                    <DataGridTemplateColumn Header="{ui:Text 'Graph'}" Width="Auto" MinWidth="65">
                                                         <DataGridTemplateColumn.CellTemplate>
                                                             <DataTemplate DataType="{x:Type ui:PcbBoltResultView}">
                                                                 <Button Content="{ui:Text 'Graph'}" CommandParameter="{Binding}" Click="OnTorqueCurveClick" Padding="8,2" FontSize="12"
@@ -324,16 +341,7 @@
                                                             </DataTemplate>
                                                         </DataGridTemplateColumn.CellTemplate>
                                                     </DataGridTemplateColumn>
-                                                    <DataGridTemplateColumn Header="{ui:Text 'Result'}" Width="110"><DataGridTemplateColumn.CellTemplate><DataTemplate DataType="{x:Type ui:PcbBoltResultView}">
-                                                        <TextBlock Text="{Binding StageVerdict}" Tag="{Binding Result.Success}">
-                                                            <TextBlock.Style><Style TargetType="TextBlock" BasedOn="{StaticResource ResultValueStyle}"><Style.Triggers>
-                                                                <DataTrigger Binding="{Binding Result.Source}" Value="{x:Static core:BoltResultSource.DryRun}"><Setter Property="Foreground" Value="{StaticResource AccentRedBrush}"/></DataTrigger>
-                                                            </Style.Triggers></Style></TextBlock.Style>
-                                                        </TextBlock>
-                                                    </DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
-                                                    <DataGridTextColumn Header="{ui:Text 'Torque'}" Binding="{Binding Result.CompensatedTorque, StringFormat=0.###, TargetNullValue='—', FallbackValue='—'}" Width="95"/>
                                                     <DataGridTextColumn Header="{ui:Text 'Turns'}" Binding="{Binding Result.MeasuredTurns, StringFormat=0.###, TargetNullValue='—', FallbackValue='—'}" Width="95"/>
-                                                    <DataGridTextColumn Header="{ui:Text 'Z feed distance (mm)'}" Binding="{Binding Result.ZFeedDistance, StringFormat=0.###, TargetNullValue='—', FallbackValue='—'}" Width="Auto" MinWidth="110"/>
                                                     <DataGridTextColumn Header="{ui:Text 'Time (ms)'}" Binding="{Binding Result.Controller.FasteningTimeMilliseconds, TargetNullValue='—', FallbackValue='—'}" Width="130"/>
                                                     <DataGridTextColumn Header="{ui:Text 'Preset'}" Binding="{Binding Result.Controller.Preset, TargetNullValue='—', FallbackValue='—'}" Width="75"/>
                                                 </DataGrid.Columns>
@@ -354,18 +362,12 @@
                                             <TextBlock Margin="8,8,0,0" Foreground="{StaticResource TextSecondaryBrush}">
                                                 <TextBlock.Style><Style TargetType="TextBlock"><Style.Triggers>
                                                     <DataTrigger Binding="{Binding SelectedBolt.Result.IsComplete}" Value="False"><Setter Property="Text" Value="{ui:Text 'Final tightening pending'}"/></DataTrigger>
-                                                    <MultiDataTrigger>
-                                                        <MultiDataTrigger.Conditions>
-                                                            <Condition Binding="{Binding SelectedBolt.Result.IsComplete}" Value="False"/>
-                                                            <Condition Binding="{Binding SelectedBolt.Result.Stage}" Value="{x:Static core:BoltFasteningStage.FinalBeforeRetightening}"/>
-                                                        </MultiDataTrigger.Conditions>
-                                                        <Setter Property="Text" Value="{ui:Text 'Retightening pending'}"/>
-                                                    </MultiDataTrigger>
                                                     <MultiDataTrigger><MultiDataTrigger.Conditions>
                                                         <Condition Binding="{Binding SelectedBolt.Result.Stage}" Value="{x:Static core:BoltFasteningStage.Preliminary}"/>
                                                         <Condition Binding="{Binding SelectedBolt.Result.IsComplete}" Value="True"/>
                                                     </MultiDataTrigger.Conditions><Setter Property="Text" Value="{ui:Text 'Pre-tightening NG: skip final tightening'}"/></MultiDataTrigger>
                                                     <DataTrigger Binding="{Binding SelectedBolt.Result.Source}" Value="{x:Static core:BoltResultSource.DryRun}"><Setter Property="Text" Value="{ui:Text 'Dry run · NG'}"/></DataTrigger>
+                                                    <DataTrigger Binding="{Binding SelectedBolt.Result.Source}" Value="{x:Static core:BoltResultSource.Interrupted}"><Setter Property="Text" Value="{ui:Text 'Fastening interrupted'}"/></DataTrigger>
                                                 </Style.Triggers></Style></TextBlock.Style>
                                             </TextBlock>
                                         </StackPanel>

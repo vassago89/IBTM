@@ -294,7 +294,7 @@ public sealed class VirtualMachine
             case OutputIo.PickupHeadVacuumPump:
                 {
                     var vacuumVersion = Interlocked.Increment(ref _pickupVacuumVersion);
-                    _ = ApplyPickupVacuumAsync(FasteningHead.Pickup, value, vacuumVersion);
+                    _ = ApplyPickupVacuumAsync(value, vacuumVersion);
                     return;
                 }
             case OutputIo.ShootingHeadVacuumPump:
@@ -303,12 +303,6 @@ public sealed class VirtualMachine
                     if (!value)
                     {
                         _ = ReleaseShootingVacuumAsync(vacuumVersion);
-                    }
-                    else if (!_io.GetOutput(OutputIo.ShootBolt)
-                        && _io.GetInput(InputIo.ShootingHeadDown)
-                        && _io.GetInput(InputIo.PickupTableUp))
-                    {
-                        _ = ApplyPickupVacuumAsync(FasteningHead.Shooting, true, vacuumVersion);
                     }
 
                     return;
@@ -381,21 +375,20 @@ public sealed class VirtualMachine
             });
     }
 
-    private Task ApplyPickupVacuumAsync(FasteningHead head, bool value, int version)
+    private Task ApplyPickupVacuumAsync(bool value, int version)
     {
         var responseVersion = _io.AutoResponseVersion;
         return RespondAsync(
             responseVersion,
             () =>
             {
-                if ((head == FasteningHead.Pickup ? _pickupVacuumVersion : _shootingVacuumVersion) != version)
+                if (_pickupVacuumVersion != version)
                 {
                     return;
                 }
 
                 var loaded = value && _io.GetInput(InputIo.PickupFeederBoltDetected);
-                _io.SetInput(head == FasteningHead.Pickup
-                    ? InputIo.PickupHeadVacuumDetected : InputIo.ShootingHeadVacuumDetected, loaded);
+                _io.SetInput(InputIo.PickupHeadVacuumDetected, loaded);
                 if (!loaded)
                 {
                     return;

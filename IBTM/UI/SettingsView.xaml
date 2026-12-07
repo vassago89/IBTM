@@ -285,7 +285,6 @@
                         <StackPanel>
                             <Border Style="{StaticResource SettingCard}">
                                 <StackPanel>
-                                    <TextBlock Text="{ui:Text 'Presets &amp; order'}" Style="{StaticResource SettingSectionTitle}"/>
                                     <Grid Margin="0,0,0,8" MinHeight="34">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="*"/>
@@ -314,76 +313,37 @@
                                             </ComboBox.ItemTemplate>
                                         </ComboBox>
                                     </Grid>
-                                    <Grid Margin="0,0,0,8" MinHeight="34">
+                                    <Grid Margin="0,4,0,8" IsEnabled="{Binding IsSettingsEditAllowed}">
                                         <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*"/>
-                                            <ColumnDefinition Width="140"/>
+                                            <ColumnDefinition Width="*"/><ColumnDefinition Width="100"/><ColumnDefinition Width="112"/>
                                         </Grid.ColumnDefinitions>
-                                        <TextBlock Text="{ui:Text 'Pickup final tightening preset'}" Style="{StaticResource FieldLabelStyle}"
-                                            Margin="0,0,12,0" VerticalAlignment="Center"/>
-                                        <ComboBox Grid.Column="1" IsEnabled="{Binding IsSettingsEditAllowed}"
-                                            ItemsSource="{StaticResource FasteningPresets}"
-                                            SelectedItem="{Binding Settings.BoltFastening.PickupFinalPreset, UpdateSourceTrigger=PropertyChanged}"/>
-                                    </Grid>
-                                    <Grid Margin="0,0,0,8" MinHeight="34">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*"/>
-                                            <ColumnDefinition Width="140"/>
-                                        </Grid.ColumnDefinitions>
-                                        <TextBlock Text="{ui:Text 'Shooting IPM preliminary preset'}" Style="{StaticResource FieldLabelStyle}"
-                                            Margin="0,0,12,0" VerticalAlignment="Center"/>
-                                        <ComboBox Grid.Column="1" IsEnabled="{Binding IsSettingsEditAllowed}"
-                                            ItemsSource="{StaticResource FasteningPresets}"
-                                            SelectedItem="{Binding Settings.BoltFastening.ShootingIpmPreset, UpdateSourceTrigger=PropertyChanged}"/>
-                                    </Grid>
-                                    <Grid Margin="0,0,0,8" MinHeight="34">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*"/>
-                                            <ColumnDefinition Width="140"/>
-                                        </Grid.ColumnDefinitions>
-                                        <TextBlock Text="{ui:Text 'Shooting PCB final preset'}" Style="{StaticResource FieldLabelStyle}"
-                                            Margin="0,0,12,0" VerticalAlignment="Center"/>
-                                        <ComboBox Grid.Column="1" IsEnabled="{Binding IsSettingsEditAllowed}"
-                                            ItemsSource="{StaticResource FasteningPresets}"
-                                            SelectedItem="{Binding Settings.BoltFastening.ShootingPcbPreset, UpdateSourceTrigger=PropertyChanged}"/>
-                                    </Grid>
-                                    <CheckBox Content="{ui:Text 'Retighten first IPM bolt on each PCB'}"
-                                        IsChecked="{Binding Settings.BoltFastening.IpmRetighteningEnabled}"
-                                        IsEnabled="{Binding IsSettingsEditAllowed}"/>
-                                </StackPanel>
-                            </Border>
-                            <Border Style="{StaticResource SettingCard}">
-                                <StackPanel>
-                                    <TextBlock Text="{ui:Text 'Fastening start delay (s)'}" Style="{StaticResource SettingSectionTitle}"/>
-                                    <Grid Margin="0,0,0,8" MinHeight="34">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*"/>
-                                            <ColumnDefinition Width="140"/>
-                                        </Grid.ColumnDefinitions>
-                                        <TextBlock Text="{ui:Text 'Shooting IPM preliminary'}" Style="{StaticResource FieldLabelStyle}"
-                                            Margin="0,0,12,0" VerticalAlignment="Center"/>
-                                        <TextBox Grid.Column="1" IsEnabled="{Binding IsSettingsEditAllowed}" VerticalAlignment="Center"
-                                            Text="{Binding Settings.BoltFastening.ShootingIpmStartDelayMilliseconds, BindingGroupName=SettingsInputs, Converter={StaticResource MillisecondsToSecondsConverter}, UpdateSourceTrigger=LostFocus, ValidatesOnExceptions=True}"/>
-                                    </Grid>
-                                    <Grid Margin="0,0,0,8" MinHeight="34">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*"/>
-                                            <ColumnDefinition Width="140"/>
-                                        </Grid.ColumnDefinitions>
-                                        <TextBlock Text="{ui:Text 'Pickup IPM final'}" Style="{StaticResource FieldLabelStyle}"
-                                            Margin="0,0,12,0" VerticalAlignment="Center"/>
-                                        <TextBox Grid.Column="1" IsEnabled="{Binding IsSettingsEditAllowed}" VerticalAlignment="Center"
-                                            Text="{Binding Settings.BoltFastening.PickupFinalStartDelayMilliseconds, BindingGroupName=SettingsInputs, Converter={StaticResource MillisecondsToSecondsConverter}, UpdateSourceTrigger=LostFocus, ValidatesOnExceptions=True}"/>
-                                    </Grid>
-                                    <Grid MinHeight="34">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*"/>
-                                            <ColumnDefinition Width="140"/>
-                                        </Grid.ColumnDefinitions>
-                                        <TextBlock Text="{ui:Text 'Shooting PCB final'}" Style="{StaticResource FieldLabelStyle}"
-                                            Margin="0,0,12,0" VerticalAlignment="Center"/>
-                                        <TextBox Grid.Column="1" IsEnabled="{Binding IsSettingsEditAllowed}" VerticalAlignment="Center"
-                                            Text="{Binding Settings.BoltFastening.ShootingPcbStartDelayMilliseconds, BindingGroupName=SettingsInputs, Converter={StaticResource MillisecondsToSecondsConverter}, UpdateSourceTrigger=LostFocus, ValidatesOnExceptions=True}"/>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
+                                        </Grid.RowDefinitions>
+                                        <TextBlock Text="{ui:Text 'Stage'}" Style="{StaticResource FieldLabelStyle}"/>
+                                        <TextBlock Grid.Column="1" Text="{ui:Text 'Preset'}" Style="{StaticResource FieldLabelStyle}"/>
+                                        <TextBlock Grid.Column="2" Text="{ui:Text 'Start delay (s)'}" Style="{StaticResource FieldLabelStyle}"/>
+
+                                        <TextBlock Grid.Row="1" Text="{ui:Text 'Pickup IPM preliminary'}" Style="{StaticResource FieldLabelStyle}"
+                                                   Margin="0,0,8,4" VerticalAlignment="Center"/>
+                                        <ComboBox Grid.Row="1" Grid.Column="1" Margin="0,0,8,4" MinWidth="0" ItemsSource="{StaticResource FasteningPresets}"
+                                                  SelectedItem="{Binding Settings.BoltFastening.PickupPreliminaryPreset, UpdateSourceTrigger=PropertyChanged}"/>
+                                        <TextBox Grid.Row="1" Grid.Column="2" Margin="0,0,0,4"
+                                                 Text="{Binding Settings.BoltFastening.PickupPreliminaryStartDelayMilliseconds, BindingGroupName=SettingsInputs, Converter={StaticResource MillisecondsToSecondsConverter}, UpdateSourceTrigger=LostFocus, ValidatesOnExceptions=True}"/>
+
+                                        <TextBlock Grid.Row="2" Text="{ui:Text 'Pickup IPM final'}" Style="{StaticResource FieldLabelStyle}"
+                                                   Margin="0,0,8,4" VerticalAlignment="Center"/>
+                                        <ComboBox Grid.Row="2" Grid.Column="1" Margin="0,0,8,4" MinWidth="0" ItemsSource="{StaticResource FasteningPresets}"
+                                                  SelectedItem="{Binding Settings.BoltFastening.PickupFinalPreset, UpdateSourceTrigger=PropertyChanged}"/>
+                                        <TextBox Grid.Row="2" Grid.Column="2" Margin="0,0,0,4"
+                                                 Text="{Binding Settings.BoltFastening.PickupFinalStartDelayMilliseconds, BindingGroupName=SettingsInputs, Converter={StaticResource MillisecondsToSecondsConverter}, UpdateSourceTrigger=LostFocus, ValidatesOnExceptions=True}"/>
+
+                                        <TextBlock Grid.Row="3" Text="{ui:Text 'Shooting PCB final'}" Style="{StaticResource FieldLabelStyle}"
+                                                   Margin="0,0,8,4" VerticalAlignment="Center"/>
+                                        <ComboBox Grid.Row="3" Grid.Column="1" Margin="0,0,8,4" MinWidth="0" ItemsSource="{StaticResource FasteningPresets}"
+                                                  SelectedItem="{Binding Settings.BoltFastening.ShootingPcbPreset, UpdateSourceTrigger=PropertyChanged}"/>
+                                        <TextBox Grid.Row="3" Grid.Column="2" Margin="0,0,0,4"
+                                                 Text="{Binding Settings.BoltFastening.ShootingPcbStartDelayMilliseconds, BindingGroupName=SettingsInputs, Converter={StaticResource MillisecondsToSecondsConverter}, UpdateSourceTrigger=LostFocus, ValidatesOnExceptions=True}"/>
                                     </Grid>
                                 </StackPanel>
                             </Border>

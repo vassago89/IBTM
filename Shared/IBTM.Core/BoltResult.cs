@@ -50,8 +50,11 @@ public sealed record BoltResult(
 
     [JsonIgnore]
     public bool IsComplete => Source != BoltResultSource.Interrupted
-        && (Stage is not (BoltFasteningStage.Preliminary or BoltFasteningStage.FinalBeforeRetightening)
-            || !Success);
+        && (Stage != BoltFasteningStage.Preliminary || !Success);
+
+    [JsonIgnore]
+    public bool IsNg => (Source != BoltResultSource.Interrupted && (!Success || Source == BoltResultSource.DryRun))
+        || (Source != BoltResultSource.Manual && (PreliminaryResult?.IsNg == true || PreviousFinalResult?.IsNg == true));
 
     [JsonIgnore]
     public double? CompensatedTorque => Torque * Controller?.TorqueCompensationPercent / 100.0;

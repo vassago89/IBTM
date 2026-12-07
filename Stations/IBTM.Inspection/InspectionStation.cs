@@ -479,19 +479,17 @@ public sealed class InspectionStation : AutoUnit, INgCarrierTransferFeedback
                         {
                             markName = name;
                             EnterStep(state, $"{pcb.GetDescription()} / {name}", job.Id);
-                        });
+                        }, job.Id);
                         token.ThrowIfCancellationRequested();
                         Station.GetAssembly(job, pcb).RecordAlignment(alignment);
-                        _log?.LogInformation("Fiducials {Pcb}: angle={Angle}, first={First}, second={Second}.",
-                            pcb, alignment.AngleDegrees, alignment.First, alignment.Second);
                     }
                     catch (FiducialDetectionException exception)
                     {
                         token.ThrowIfCancellationRequested();
                         var error = $"{markName}: {UiText.Get(exception)}";
                         Station.GetAssembly(job, pcb).RecordFiducialFailure(error, _gantrySettings.ExcludeFiducialFromNg);
-                        _log?.LogWarning("Fiducials {Pcb} failed: {Error}. Continuing at taught coordinates; excluded from NG={Excluded}.",
-                            pcb, error, _gantrySettings.ExcludeFiducialFromNg);
+                        _log?.LogWarning("Fiducial alignment failed for job {Job}/{Pcb}: {Error}. Continuing at taught coordinates; excluded from NG={Excluded}.",
+                            job.Id, pcb, error, _gantrySettings.ExcludeFiducialFromNg);
                     }
                     _pointIndex++;
                     NotifyChanged();
@@ -814,28 +812,65 @@ public sealed class InspectionStation : AutoUnit, INgCarrierTransferFeedback
 
     public event Action? LiveViewChanged;
 
-    public async Task<PcbAlignment> MeasureAlignmentAsync(HeatSinkSlot pcb, CancellationToken cancellationToken, Action<string> reportPoint)
+    public async Task<PcbAlignment> MeasureAlignmentAsync(HeatSinkSlot pcb, CancellationToken cancellationToken, Action<string> reportPoint,
+        long? jobId = null)
     {
         var marks = _recipes.Current.BoltInspection.GetFiducials(pcb);
+        var operation = jobId is { } id ? $"job {id}" : "teaching alignment";
+        var context = $"{operation}/{_recipes.Current.Name}/{pcb}";
         reportPoint(UiText.Get("Fiducial 1"));
-        var first = await FindFiducialAsync(marks.First, cancellationToken);
+        var first = await FindFiducialAsync(marks.First, cancellationToken, $"{context}/1");
         reportPoint(UiText.Get("Fiducial 2"));
-        var second = await FindFiducialAsync(marks.Second, cancellationToken);
-        return FiducialDetector.GetAlignment(first, second);
+        var second = await FindFiducialAsync(marks.Second, cancellationToken, $"{context}/2");
+        var alignment = FiducialDetector.GetAlignment(first, second);
+        var offset = alignment.MidpointOffsetMm;
+        _log?.LogInformation("Fiducial alignment {Context}: midpoint delta=({Dx:F3}, {Dy:F3}) mm, rotation={Angle:F4} deg.",
+            context, offset.X, offset.Y, alignment.AngleDegrees);
+        return alignment;
     }
 
-    public async Task<FiducialObservation> FindFiducialAsync(FiducialMark mark, CancellationToken cancellationToken)
+    public async Task<FiducialObservation> FindFiducialAsync(FiducialMark mark, CancellationToken cancellationToken, string context = "inspection")
     {
         var target = _gantrySettings.GetFiducialPosition(mark)
             ?? throw new InvalidOperationException(UiText.Get("Register both fiducials"));
+        var lightLevel = mark.LightLevel ?? _recipes.Current.BoltInspection.LightLevel;
+        _log?.LogInformation("Fiducial move {Context}: taught XY=({X:F3}, {Y:F3}) mm, light={Light}.", context, target.X, target.Y, lightLevel);
         await MoveToAsync(target, cancellationToken: cancellationToken);
-        var captured = await CaptureCarrierImageAsync(cancellationToken,
-            mark.LightLevel ?? _recipes.Current.BoltInspection.LightLevel, keepLiveView: false);
+        var captured = await CaptureCarrierImageAsync(cancellationToken, lightLevel, keepLiveView: false);
         var image = captured.Frame;
-        var detection = await Task.Run(() => FiducialDetector.Detect(image, mark, _gantrySettings.CameraResolution), cancellationToken);
+        var (detection, _) = await Task.Run(() => DetectFiducial(captured, mark, _gantrySettings.CameraResolution, context), cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
         var measured = _gantrySettings.ToMachinePosition(captured.Center, detection.Center, image.Width, image.Height);
+        _log?.LogInformation("Fiducial position {Context}: measured XY=({X:F3}, {Y:F3}) mm, delta from taught=({Dx:F3}, {Dy:F3}) mm.",
+            context, measured.X, measured.Y, measured.X - target.X, measured.Y - target.Y);
         return new(new(target.X, target.Y), measured, detection.ShapeError, detection.MatchScore);
+    }
+
+    public (FiducialDetection Detection, Point2D OffsetMm) DetectFiducial(
+        CarrierImage captured, FiducialMark mark, double? resolution, string context, bool learnContour = false)
+    {
+        var image = captured.Frame;
+        _log?.LogInformation("Fiducial capture {Context}: camera XY=({X:F3}, {Y:F3}) mm, frame={Width}x{Height} px, resolution={Resolution} mm/px, "
+            + "search={Search} px, threshold={Threshold}, white={White}, learn={Learn}, reference diameter={Diameter} mm, tolerance={Tolerance}%, min score={MinScore}, max shape error={MaxError}.",
+            context, captured.Center.X, captured.Center.Y, image.Width, image.Height, resolution,
+            mark.SearchSizePixels, mark.Threshold, mark.WhiteMark, learnContour, mark.ReferenceDiameterMm, mark.SizeTolerancePercent,
+            mark.MinimumMatchScore, mark.MaximumShapeError);
+        FiducialDetection detection;
+        try
+        {
+            detection = FiducialDetector.Detect(image, mark, resolution, learnContour);
+        }
+        catch (FiducialDetectionException exception)
+        {
+            _log?.LogWarning("Fiducial rejected {Context}: {Reason}", context, exception.Message);
+            throw;
+        }
+        var offset = _gantrySettings.GetImageCenterOffsetMm(detection.Center, image.Width, image.Height);
+        _log?.LogInformation("Fiducial detected {Context}: center=({X:F3}, {Y:F3}) px, image-center delta=({Dx:F3}, {Dy:F3}) mm, "
+            + "diameter={Diameter:F3} mm, circularity={Circularity:F3}, score={Score:F2}, shape error={ShapeError:F5}.",
+            context, detection.Center.X, detection.Center.Y, offset.X, offset.Y, detection.RadiusPixels * 2 * resolution,
+            detection.Circularity, detection.MatchScore, learnContour ? (double?)null : detection.ShapeError);
+        return (detection, offset);
     }
 
     public async Task PrepareMeasurementAsync(CancellationToken cancellationToken)

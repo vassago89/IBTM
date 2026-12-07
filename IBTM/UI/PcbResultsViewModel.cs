@@ -508,11 +508,10 @@ public sealed partial class PcbBoltResultView : ObservableObject
     public string BoltLabel => Recipe?.Pcb.GetBoltName(BoltId, Ordinal) ?? BoltPoint.GetDisplayName(null, Ordinal);
     public string Title => $"{BoltLabel} {HeadLabel}";
     public string Verdict => Result.Source == BoltResultSource.Interrupted ? UiText.Get("Fastening interrupted")
-        : !Result.IsComplete
-        ? UiText.Get(Result.Stage == BoltFasteningStage.FinalBeforeRetightening ? "Retightening pending" : "Final tightening pending")
+        : !Result.IsComplete ? UiText.Get("Final tightening pending")
         : Result.Source == BoltResultSource.DryRun ? StageVerdict
         : Result.Stage == BoltFasteningStage.Preliminary ? UiText.Get("Pre-tightening NG")
-        : StageVerdict;
+        : Result.IsNg ? "NG" : "OK";
 
     public string StageVerdict => Result.Source == BoltResultSource.Interrupted ? UiText.Get("Fastening interrupted")
         : Result.Source == BoltResultSource.DryRun

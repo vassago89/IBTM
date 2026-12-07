@@ -711,11 +711,7 @@ public sealed class MachineLifecycleTests
         var recipe = services.GetRequiredService<RecipeManager>().Current;
         PrepareCarrierTeaching(settings, recipe);
         foreach (var bolt in recipe.Pcb.BoltPoints)
-        {
             bolt.Head = head;
-            if (bolt.Head == FasteningHead.Pickup)
-                bolt.PreliminaryFasteningPosition ??= new() { X = bolt.FasteningX!.Value, Y = bolt.FasteningY!.Value };
-        }
         var machine = services.GetRequiredService<MachineController>();
         var state = services.GetRequiredService<MachineState>();
         var io = services.GetRequiredService<VirtualIoService>();
@@ -764,7 +760,7 @@ public sealed class MachineLifecycleTests
         var first = new BoltPoint { Head = FasteningHead.Shooting, X = 10, Y = 10, FasteningX = 10, FasteningY = 10 };
         var second = new BoltPoint { Head = FasteningHead.Shooting, X = 20, Y = 10, FasteningX = 20, FasteningY = 10 };
         var last = new BoltPoint { Head = FasteningHead.Shooting, X = 30, Y = 10, FasteningX = 30, FasteningY = 10 };
-        var pickup = new BoltPoint { Head = FasteningHead.Pickup, X = 40, Y = 10, FasteningX = 40, FasteningY = 10, PreliminaryFasteningPosition = new() { X = 40, Y = 10 } };
+        var pickup = new BoltPoint { Head = FasteningHead.Pickup, X = 40, Y = 10, FasteningX = 40, FasteningY = 10 };
         recipe.Pcb.BoltPoints = [first, second, last, pickup];
         var machine = services.GetRequiredService<MachineController>();
         var state = services.GetRequiredService<MachineState>();
@@ -874,7 +870,6 @@ public sealed class MachineLifecycleTests
         PrepareCarrierTeaching(settings, recipe);
         foreach (var bolt in recipe.Pcb.BoltPoints)
         {
-            bolt.PreliminaryFasteningPosition = settings.BoltFastening.GetBoltPosition(bolt);
             bolt.Head = FasteningHead.Pickup;
         }
         var machine = services.GetRequiredService<MachineController>();
@@ -2495,7 +2490,19 @@ public sealed class MachineLifecycleTests
         Assert.False(state.IsRunning);
         Assert.False(state.FeedbackReadiness.ServosOn);
 
+        var review = services.GetRequiredService<OperationViewModel>();
+        var doorAction = UiText.Get(StartBlockReason.DoorOpen);
+        var door1 = UiText.Get("DOOR 1");
+        var door4 = UiText.Get("DOOR 4");
+        io.SetInput(InputIo.Door4Open, false);
+        Assert.Contains(new StartBlockNotice($"{door1}, {door4} · {doorAction}"), review.StartBlockMessages);
+        io.SetInput(InputIo.Door1Open, true);
+        Assert.Contains(new StartBlockNotice($"{door4} · {doorAction}"), review.StartBlockMessages);
+        io.SetInput(InputIo.Door4Open, true);
+        Assert.Contains(new StartBlockNotice(UiText.Get("Doors closed. Press RESET.")), review.StartBlockMessages);
+        Assert.False(review.IsStartReviewAllowed);
         io.SetInput(InputIo.AutoMode, true);
+        io.SetInput(InputIo.Door1Open, false);
         io.SetInput(InputIo.ResetButton, true);
         await WaitUntilAsync(() => !state.IsError);
         io.SetInput(InputIo.ResetButton, false);
@@ -3203,13 +3210,14 @@ public sealed class MachineLifecycleTests
         var recipe = services.GetRequiredService<RecipeManager>().Current;
         recipe.Pcb.BoltPoints = [
             new() { Id = VirtualTestSupport.BoltId(1), Head = FasteningHead.Shooting, X = 10, Y = 10,
-                FasteningX = 10.5, FasteningY = 9.5, FasteningZOffset = 0.25 },
+                FasteningX = 10.5, FasteningY = 9.5 },
             new() { Id = VirtualTestSupport.BoltId(2), Head = FasteningHead.Pickup, X = 20, Y = 10,
-                FasteningX = 21, FasteningY = 11, FasteningZOffset = -0.5 },
+                FasteningX = 21, FasteningY = 11 },
             new() { Id = VirtualTestSupport.BoltId(3), Head = FasteningHead.Pickup, X = 30, Y = 10,
                 FasteningX = 30, FasteningY = 10 },
         ];
         settings.BoltFastening.ShootingHead.FasteningZ = 8;
+        settings.BoltFastening.PickupPreliminaryZ = 10;
         settings.BoltFastening.PickupHead.FasteningZ = 12;
         var machine = services.GetRequiredService<MachineController>();
         var state = services.GetRequiredService<MachineState>();
@@ -3233,8 +3241,8 @@ public sealed class MachineLifecycleTests
         await ((IIoService)io).SetOutputAndWaitAsync(OutputIo.BoltFasteningStopperUp, true);
         gantry.Motion.Feedback.PositionChanged += (x, y, _) =>
         {
-            if (Math.Abs(x - settings.BoltFastening.PickupPosition.X) < 0.01
-                && Math.Abs(y - settings.BoltFastening.PickupPosition.Y) < 0.01)
+            if (Math.Abs(x - settings.BoltFastening.PickupPosition!.X) < 0.01
+                && Math.Abs(y - settings.BoltFastening.PickupPosition!.Y) < 0.01)
                 visitedPickupFeeder = true;
         };
         io.OutputChanged += (output, on) =>
@@ -3242,7 +3250,7 @@ public sealed class MachineLifecycleTests
             outputs.Enqueue((output, on));
             if (on && output == OutputIo.PickupHeadVacuumPump)
             {
-                Assert.True(VirtualTestSupport.IsAt(gantry.Motion.Feedback, settings.BoltFastening.PickupPosition));
+                Assert.True(VirtualTestSupport.IsAt(gantry.Motion.Feedback, settings.BoltFastening.PickupPosition!));
                 Assert.Equal(StationCylinderState.Up, gantry.PickupHeadPosition);
                 Assert.Equal(StationCylinderState.Up, gantry.ShootingHeadPosition);
                 Assert.Equal(StationCylinderState.Down, gantry.PickupTablePosition);
@@ -3251,22 +3259,30 @@ public sealed class MachineLifecycleTests
             }
             if (on && output is OutputIo.ShootingBoltStart or OutputIo.PickupBoltStart)
             {
-                Assert.True(gantry.IsHorizontalMoveAllowed); // START precedes cylinder descent.
                 var shooting = output == OutputIo.ShootingBoltStart;
-                Assert.True(io.GetOutput(shooting ? OutputIo.ShootingBoltPreset1 : OutputIo.PickupBoltPreset1));
-                Assert.False(io.GetOutput(shooting ? OutputIo.ShootingBoltPreset2 : OutputIo.PickupBoltPreset2));
-                Assert.False(io.GetOutput(shooting ? OutputIo.ShootingBoltPreset3 : OutputIo.PickupBoltPreset3));
                 var position = gantry.Motion.Feedback.Position;
-                starts.Enqueue((output == OutputIo.ShootingBoltStart ? FasteningHead.Shooting : FasteningHead.Pickup,
-                    position.X, position.Y, position.Z));
+                if (!shooting && VirtualTestSupport.IsAt(gantry.Motion.Feedback, settings.BoltFastening.PickupPosition!))
+                {
+                    Assert.True(pickupFeeding);
+                    Assert.Equal(StationCylinderState.Up, gantry.PickupHeadPosition);
+                    return;
+                }
+                var preliminary = gantry.ActiveStage == BoltFasteningStage.Preliminary;
+                Assert.Equal(!preliminary, io.GetOutput(shooting ? OutputIo.ShootingBoltPreset1 : OutputIo.PickupBoltPreset1));
+                Assert.Equal(preliminary, io.GetOutput(shooting ? OutputIo.ShootingBoltPreset2 : OutputIo.PickupBoltPreset2));
+                Assert.False(io.GetOutput(shooting ? OutputIo.ShootingBoltPreset3 : OutputIo.PickupBoltPreset3));
+                Assert.Equal(shooting && shootingFeeding ? StationCylinderState.Up : StationCylinderState.Down,
+                    shooting ? gantry.ShootingHeadPosition : gantry.PickupHeadPosition);
+                starts.Enqueue((shooting ? FasteningHead.Shooting : FasteningHead.Pickup, position.X, position.Y, position.Z));
             }
             if (on && output is OutputIo.ShootingHeadDown or OutputIo.PickupHeadDown)
             {
+                var shooting = output == OutputIo.ShootingHeadDown;
+                if (shooting && shootingFeeding)
+                    io.SetInputs((InputIo.ShootingHeadUp, false), (InputIo.ShootingHeadDown, true));
                 var position = gantry.Motion.Feedback.Position;
-                Assert.True(io.GetOutput(output == OutputIo.ShootingHeadDown
-                    ? OutputIo.ShootingBoltStart : OutputIo.PickupBoltStart));
-                descents.Enqueue((output == OutputIo.ShootingHeadDown ? FasteningHead.Shooting : FasteningHead.Pickup,
-                    position.X, position.Y, position.Z));
+                Assert.Equal(shooting && shootingFeeding, io.GetOutput(shooting ? OutputIo.ShootingBoltStart : OutputIo.PickupBoltStart));
+                descents.Enqueue((shooting ? FasteningHead.Shooting : FasteningHead.Pickup, position.X, position.Y, position.Z));
             }
         };
         work.Changed += () =>
@@ -3277,13 +3293,13 @@ public sealed class MachineLifecycleTests
         try
         {
             Assert.True(machine.IsStartAllowed, machine.StartBlock.ToString());
-            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
             var run = machine.StartAsync(timeout.Token);
             await WaitUntilAsync(() => state.AutomaticRunning);
             if (!shootingFeeding)
                 io.SetInput(InputIo.ShootingTubeBoltDetected, true); // Disabled supply does not wait for the tube.
             io.SetInput(InputIo.BoltFasteningHeatSink1Present, true);
-            await run.WaitAsync(TimeSpan.FromSeconds(12));
+            await run.WaitAsync(TimeSpan.FromSeconds(27));
             Assert.True(state.Alarm == MachineAlarm.None, state.AlarmDetail);
             Assert.True(work.Completed, services.GetRequiredService<BoltFasteningStation>().NextStep.ToString());
             var assembly = Assert.Single(work.Assemblies);
@@ -3295,14 +3311,19 @@ public sealed class MachineLifecycleTests
             Assert.All(assembly.ShootingBoltResults.Values.Concat(assembly.PickupBoltResults.Values), result =>
                 Assert.Equal(result.Source == BoltResultSource.Controller, result.Torque is not null));
             Assert.Equal(AssemblyResult.Ng, assembly.FasteningResult);
-            var positions = new[]
+            Assert.Equal(new (FasteningHead, double, double, double)[]
             {
-                (FasteningHead.Shooting, 10.5, 9.5, 8.25),
-                (FasteningHead.Pickup, 21d, 11d, 11.5),
-                (FasteningHead.Pickup, 30d, 10d, 12d),
-            };
-            Assert.Equal(positions, descents.ToArray());
-            Assert.Equal(positions, starts.ToArray());
+                (FasteningHead.Shooting, 10.5, 9.5, shootingFeeding ? settings.BoltFastening.SafeZ : 8),
+                (FasteningHead.Pickup, 21, 11, 10), (FasteningHead.Pickup, 30, 10, 10),
+                (FasteningHead.Pickup, 30, 10, 12), (FasteningHead.Pickup, 21, 11, 12),
+            }, starts.ToArray());
+            Assert.Equal(new (FasteningHead, double, double, double)[]
+            {
+                (FasteningHead.Shooting, 10.5, 9.5, 8),
+                (FasteningHead.Pickup, 21, 11, settings.BoltFastening.SafeZ),
+                (FasteningHead.Pickup, 30, 10, settings.BoltFastening.SafeZ),
+                (FasteningHead.Pickup, 30, 10, settings.BoltFastening.SafeZ),
+            }, descents.ToArray());
             Assert.True(visitedPickupFeeder);
             if (pickupFeeding)
                 Assert.Equal(new[] { (100d, 50d, 10d), (100d, 50d, 10d) }, pickups.ToArray());
@@ -3459,7 +3480,7 @@ public sealed class MachineLifecycleTests
         station.Motion.Feedback.StateChanged += () =>
         {
             var wasAtPickup = atPickup;
-            atPickup = VirtualTestSupport.IsAt(station.Motion.Feedback, settings.BoltFastening.PickupPosition);
+            atPickup = VirtualTestSupport.IsAt(station.Motion.Feedback, settings.BoltFastening.PickupPosition!);
             if (atPickup && !wasAtPickup)
             {
                 Assert.Equal(StationCylinderState.Up, station.PickupHeadPosition);
@@ -3480,7 +3501,7 @@ public sealed class MachineLifecycleTests
             Assert.Equal(1, pickups);
             Assert.Equal(0, starts);
             Assert.False(vacuumRequested);
-            Assert.Equal((settings.BoltFastening.PickupPosition.X, settings.BoltFastening.PickupPosition.Y),
+            Assert.Equal((settings.BoltFastening.PickupPosition!.X, settings.BoltFastening.PickupPosition!.Y),
                 (station.Motion.Feedback.Position.X, station.Motion.Feedback.Position.Y));
             Assert.Equal(settings.BoltFastening.SafeZ, station.Motion.Feedback.Position.Z);
             Assert.Equal(StationCylinderState.Down, station.PickupHeadPosition);
@@ -4338,7 +4359,7 @@ public sealed class MachineLifecycleTests
             // An explicitly repeated check reads a unit again after it is enabled.
             settings.Units.BoltFastening = true;
             machine.CheckStartMaterials();
-            Assert.Equal(StartCheckState.Ready, machine.StartChecks[StartArea.PickupHead]);
+            Assert.Equal(StartCheckState.MaterialRemaining, machine.StartChecks[StartArea.PickupHead]);
             Assert.Equal(StartCheckState.ReleaseOnStart, machine.StartChecks[StartArea.ShootingHead]);
             Assert.Equal(StartCheckState.UnfinishedCarrier, machine.StartChecks[StartArea.Station2]);
             Assert.Equal(StartCheckState.Disabled, machine.StartChecks[StartArea.Supply]);
@@ -4390,10 +4411,10 @@ public sealed class MachineLifecycleTests
             Assert.Equal(StartCheckState.Empty, machine.StartChecks[StartArea.Station3]);
             Assert.Equal(0, writes);
             Assert.False(state.AutomaticRunning);
-            Assert.Equal(new[] {
-                UiText.Get("Supply: PCB held outside the handoff position"),
-                UiText.Get("Placement: PCB vacuum detected"),
-                UiText.Get("S1: review PCB placement and confirm resume"),
+            Assert.Equal(new StartBlockNotice[] {
+                new(UiText.Get("Supply: support the PCB and release the fixer and gripper"), StartArea.Supply),
+                new(UiText.Get("Placement: support the PCB and release vacuum"), StartArea.Placement),
+                new(UiText.Get("S1: record placed PCBs or rework all if none are placed"), StartArea.Station1),
             }, review.StartBlockMessages);
             Assert.Equal(new[] { StartBlockReason.MotionFault, StartBlockReason.ServoOff, StartBlockReason.HomeRequired },
                 machine.GetStartBlocks(new(Homed: false, ServosOn: false, Faulted: true)));
@@ -4587,7 +4608,7 @@ public sealed class MachineLifecycleTests
             Assert.True(station.Completed);
             Assert.All(assemblies, assembly => Assert.Equal(AssemblyResult.Ng, assembly.Result));
             Assert.Equal(StartCheckState.Completed, machine.StartChecks[area]);
-            Assert.Equal(StartCheckState.Ready, machine.StartChecks[StartArea.PickupHead]);
+            Assert.Equal(StartCheckState.MaterialRemaining, machine.StartChecks[StartArea.PickupHead]);
 
             machine.ChangeCarrierWork(area, job, CarrierWorkAction.Clear);
             await history.FlushAsync();
@@ -4806,6 +4827,7 @@ public sealed class MachineLifecycleTests
         await machine.InitializeAsync();
         try
         {
+            await machine.HomeAsync(default);
             io.SetInputs((InputIo.PcbPlacementHeatSink1Present, true), (InputIo.BoltFasteningHeatSink1Present, true));
             var placement = services.GetRequiredService<PcbPlacer>().Station;
             await placement.SeatAsync(default);
@@ -4817,8 +4839,13 @@ public sealed class MachineLifecycleTests
             Assert.True(review.IsPlacementResumeAvailable);
             Assert.True(review.IsFasteningResumeAvailable);
             Assert.Single(review.FasteningResumeBolts);
+            Assert.Contains(new StartBlockNotice(UiText.Get("S1: check placed PCBs and select Resume placement"),
+                StartArea.Station1), review.StartBlockMessages);
+            Assert.Contains(new StartBlockNotice(UiText.Get("S2: check the bolt records and select Resume fastening"),
+                StartArea.Station2), review.StartBlockMessages);
             review.IsPlacementResumeConfirmed = true;
             review.IsFasteningResumeConfirmed = true;
+            Assert.DoesNotContain(review.StartBlockMessages, message => message.Area is StartArea.Station1 or StartArea.Station2);
 
             review.Activate();
             Assert.True(review.IsPlacementResumeConfirmed);
@@ -4829,6 +4856,14 @@ public sealed class MachineLifecycleTests
             Assert.False(review.IsFasteningResumeConfirmed);
             Assert.Empty(review.FasteningResumeBolts);
             Assert.True(Assert.Single(review.PlacementResumeTargets).IsCompleted);
+            Assert.Contains(new StartBlockNotice(UiText.Format($"S2: no bolts registered for {UiText.Get(HeatSinkSlot.HeatSink1)}. Check the selected recipe."),
+                StartArea.Station2), review.StartBlockMessages);
+
+            recipes.Current.Pcb.BoltPoints.Add(new() { HeatSink = HeatSinkSlot.HeatSink1 });
+            io.SetInput(InputIo.BoltFasteningHeatSink2Present, true);
+            await review.CheckStartCommand.ExecuteAsync(null);
+            Assert.Contains(new StartBlockNotice(UiText.Format($"S2: no bolts registered for {UiText.Get(HeatSinkSlot.HeatSink2)}. Check the selected recipe."),
+                StartArea.Station2), review.StartBlockMessages);
 
             io.IsReady = false;
             await recipes.NewAsync();
@@ -4836,6 +4871,7 @@ public sealed class MachineLifecycleTests
             Assert.Empty(review.FasteningResumeBolts);
             Assert.False(review.IsPlacementResumeAvailable);
             Assert.False(review.IsFasteningResumeAvailable);
+            Assert.DoesNotContain(review.StartBlockMessages, message => message.Area.HasValue);
         }
         finally
         {
@@ -5489,7 +5525,6 @@ public sealed class MachineLifecycleTests
             var jobs = stations.Select(station => station.CurrentJob).ToArray();
             io.SetInput(InputIo.ShootingTubeBoltDetected, true);
             io.SetInput(InputIo.PcbPlacementPcbDetected, true);
-            io.SetInput(InputIo.PickupHeadVacuumDetected, true);
             Assert.Equal(StartCheckState.Empty, machine.StartChecks[StartArea.ShootingHead]);
             Assert.Equal(StartCheckState.Empty, machine.StartChecks[StartArea.Placement]);
             Assert.Equal(StartCheckState.Ready, machine.StartChecks[StartArea.PickupHead]);
@@ -5505,11 +5540,15 @@ public sealed class MachineLifecycleTests
             {
                 InputIo.PcbSupplyPcbDetected,
                 InputIo.PcbPlacementVacuumDetected,
+                InputIo.PickupHeadVacuumDetected,
             })
             {
                 var previousChanges = Volatile.Read(ref reviewChanges);
                 io.SetInput(input, true);
                 Assert.Equal(StartBlockReason.MaterialRemaining, machine.StartBlock);
+                if (input == InputIo.PickupHeadVacuumDetected)
+                    Assert.Contains(new StartBlockNotice(UiText.Get("S2: hold the bolt and switch off the pickup head vacuum pump"),
+                        StartArea.PickupHead), review.StartBlockMessages);
                 Assert.True(machine.IsStartAllowed); // The review can still be opened.
                 Assert.False(review.IsStartReviewAllowed);
                 Assert.True(Volatile.Read(ref reviewChanges) > previousChanges);
@@ -5531,7 +5570,17 @@ public sealed class MachineLifecycleTests
             Assert.Equal(StartBlockReason.None, machine.StartBlock);
             Assert.True(io.GetInput(InputIo.ShootingTubeBoltDetected));
             Assert.True(io.GetInput(InputIo.PcbPlacementPcbDetected));
+
+            review.SelectStartAreaCommand.Execute(StartArea.Station2);
+            var pickupPump = review.StartOutputs.Single(row => row.Io.Signal == OutputIo.PickupHeadVacuumPump);
+            io.SetOutput(OutputIo.ShootingHeadVacuumPump, true);
+            await pickupPump.ToggleOutputCommand.ExecuteAsync(null);
             Assert.True(io.GetInput(InputIo.PickupHeadVacuumDetected));
+            Assert.False(review.IsStartReviewAllowed);
+            await pickupPump.ToggleOutputCommand.ExecuteAsync(null);
+            Assert.False(io.GetInput(InputIo.PickupHeadVacuumDetected));
+            Assert.True(io.GetOutput(OutputIo.ShootingHeadVacuumPump));
+            Assert.True(review.IsStartReviewAllowed);
 
             using var stop = new CancellationTokenSource();
             state.PropertyChanged += (sender, args) =>
@@ -5663,6 +5712,13 @@ public sealed class MachineLifecycleTests
             Assert.Equal(0, readsBeforeStop);
             Assert.False(io.GetOutput(OutputIo.MainConveyorRun));
             Assert.Equal(MachineAlarm.EmergencyStop, state.Alarm);
+            var review = services.GetRequiredService<OperationViewModel>();
+            io.SetInput(InputIo.EmergencyStop2Pressed, true);
+            io.SetInput(InputIo.EmergencyStop1Pressed, false);
+            Assert.Contains(new StartBlockNotice($"{UiText.Get(InputIo.EmergencyStop2Pressed)} · {UiText.Get(StartBlockReason.EmergencyStop)}"),
+                review.StartBlockMessages);
+            io.SetInput(InputIo.EmergencyStop2Pressed, false);
+            Assert.Contains(new StartBlockNotice(UiText.Get("E-stop released. Press RESET.")), review.StartBlockMessages);
         }
         finally
         {
@@ -5832,7 +5888,7 @@ public sealed class MachineLifecycleTests
         settings.BoltFastening.PickupPosition = new() { X = 30, Y = 40, Z = 10 };
         await using var services = CreateServices(settings);
         var recipes = services.GetRequiredService<RecipeManager>();
-        var recorded = new BoltPoint { Head = FasteningHead.Pickup, X = 5, Y = 5, FasteningX = 5, FasteningY = 5, PreliminaryFasteningPosition = new() { X = 5, Y = 5 } };
+        var recorded = new BoltPoint { Head = FasteningHead.Pickup, X = 5, Y = 5, FasteningX = 5, FasteningY = 5 };
         var first = new BoltPoint { X = 10, Y = 10, FasteningX = 10, FasteningY = 10 };
         var last = new BoltPoint { X = 20, Y = 20, FasteningX = 20, FasteningY = 20 };
         var absent = new BoltPoint { HeatSink = HeatSinkSlot.HeatSink2, X = 30, Y = 30, FasteningX = 30, FasteningY = 30 };
@@ -5970,8 +6026,8 @@ public sealed class MachineLifecycleTests
         settings.BoltFastening.PickupPosition = new() { X = 5, Y = 5, Z = 0 };
         await using var services = CreateServices(settings);
         var recipes = services.GetRequiredService<RecipeManager>();
-        var manual = new BoltPoint { Head = head, X = 10, Y = 10, FasteningX = 10, FasteningY = 10, PreliminaryFasteningPosition = new() { X = 10, Y = 10 } };
-        var rework = new BoltPoint { Head = head, X = 20, Y = 20, FasteningX = 20, FasteningY = 20, PreliminaryFasteningPosition = new() { X = 20, Y = 20 } };
+        var manual = new BoltPoint { Head = head, X = 10, Y = 10, FasteningX = 10, FasteningY = 10 };
+        var rework = new BoltPoint { Head = head, X = 20, Y = 20, FasteningX = 20, FasteningY = 20 };
         var other = new BoltPoint { Head = head == FasteningHead.Pickup ? FasteningHead.Shooting : FasteningHead.Pickup };
         recipes.Current.Pcb.BoltPoints = [manual, rework, other];
         var machine = services.GetRequiredService<MachineController>();
@@ -6112,7 +6168,6 @@ public sealed class MachineLifecycleTests
         settings.PcbHistory.Directory = Path.Combine(Path.GetTempPath(), $"PCB-manual-preliminary-{Guid.NewGuid():N}");
         settings.Units = EnableOnly(MachineUnit.BoltFastening);
         settings.BoltFastening.FirstFasteningHead = FasteningHead.Pickup;
-        settings.BoltFastening.IpmRetighteningEnabled = false;
         var ipm = new BoltPoint { Head = FasteningHead.Pickup, FasteningX = 10, FasteningY = 10 };
         var secondIpm = new BoltPoint { Head = FasteningHead.Pickup };
         var pcb = new BoltPoint { Head = FasteningHead.Shooting };
@@ -6141,6 +6196,8 @@ public sealed class MachineLifecycleTests
             await review.ChangeBoltWorkCommand.ExecuteAsync(BoltWorkAction.Complete);
             Assert.Equal(ipm.Id, review.SelectedFasteningResumeBolt!.BoltId);
             Assert.True(review.ChangeBoltWorkCommand.CanExecute(BoltWorkAction.CompletePreliminary));
+            io.SetInput(InputIo.PickupHeadVacuumDetected, true);
+            Assert.Equal(StartCheckState.Ready, machine.StartChecks[StartArea.PickupHead]);
             var starts = new ConcurrentQueue<OutputIo>();
             io.OutputChanged += (output, on) =>
             {
@@ -6148,6 +6205,8 @@ public sealed class MachineLifecycleTests
                     starts.Enqueue(output);
             };
             await review.ChangeBoltWorkCommand.ExecuteAsync(BoltWorkAction.CompletePreliminary);
+            Assert.Equal(StartCheckState.MaterialRemaining, machine.StartChecks[StartArea.PickupHead]);
+            io.SetInput(InputIo.PickupHeadVacuumDetected, false);
             Assert.Null(review.StartActionMessage);
             Assert.Empty(starts);
             Assert.Equal("Final tightening pending", review.SelectedFasteningResumeBolt!.Status);
@@ -7225,10 +7284,10 @@ public sealed class MachineLifecycleTests
             point => point.Position.Target == TeachingTarget.BoltPickup);
         await WaitUntilAsync(() => teaching.IsMoveToPointAllowed);
 
-        // Stop before the shooting head reaches DOWN, then retry with current feedback.
+        // Stop before the feeder table reaches DOWN, then retry with current feedback.
         await ((IIoService)io).SetOutputAndWaitAsync(OutputIo.PickupTableDown, false);
         io.AutoResponseEnabled = false;
-        io.SetOutput(OutputIo.ShootingHeadVacuumPump, true);
+        io.SetOutput(OutputIo.PickupHeadVacuumPump, true);
         var vacuumChanged = false;
         var movedXyWithHeadDown = false;
         var loweredAt = new ConcurrentQueue<(double X, double Y, double Z)>();
@@ -7237,14 +7296,14 @@ public sealed class MachineLifecycleTests
         {
             if (output is OutputIo.PickupHeadVacuumPump or OutputIo.ShootingHeadVacuumPump)
                 vacuumChanged = true;
-            if (output == OutputIo.ShootingHeadDown)
+            if (output == OutputIo.PickupTableDown)
             {
                 if (value)
                     loweredAt.Enqueue(gantry.Motion.Feedback.Position);
                 if (!value || !holdDescent)
-                    io.SetInputs((InputIo.ShootingHeadUp, !value), (InputIo.ShootingHeadDown, value));
+                    io.SetInputs((InputIo.PickupTableUp, !value), (InputIo.PickupTableDown, value));
             }
-            Assert.False(output == OutputIo.PickupTableDown && value);
+            Assert.False(output is OutputIo.PickupHeadDown or OutputIo.ShootingHeadDown && value);
 
         };
         gantry.Motion.Feedback.PositionChanged += (_, _, _) =>
@@ -7253,22 +7312,23 @@ public sealed class MachineLifecycleTests
 
         var move = teaching.MoveToPointCommand.ExecuteAsync(null);
         await WaitUntilAsync(() => loweredAt.Count == 1);
-        Assert.Equal((0, 0, 5), gantry.Motion.Feedback.Position);
+        Assert.Equal((40, 30, 5), gantry.Motion.Feedback.Position);
         Assert.False(move.IsCompleted);
-        Assert.False(io.GetInput(InputIo.ShootingHeadDown));
+        Assert.False(io.GetInput(InputIo.PickupTableDown));
         teaching.JogStopCommand.Execute(null);
         await move.WaitAsync(TimeSpan.FromSeconds(2));
-        Assert.Equal((0, 0, 5), gantry.Motion.Feedback.Position);
+        Assert.Equal((40, 30, 5), gantry.Motion.Feedback.Position);
         Assert.False(gantry.Motion.Feedback.IsMoving);
-        Assert.True(io.GetOutput(OutputIo.ShootingHeadDown)); // Stop keeps pneumatic outputs.
+        Assert.True(io.GetOutput(OutputIo.PickupTableDown)); // Stop keeps pneumatic outputs.
 
         await WaitUntilAsync(() => teaching.IsMoveToPointAllowed);
         holdDescent = false;
+        io.SetInputs((InputIo.PickupTableUp, false), (InputIo.PickupTableDown, true));
         var retry = teaching.MoveToPointCommand.ExecuteAsync(null);
         await retry.WaitAsync(TimeSpan.FromSeconds(2));
         Assert.Equal((40, 30, 12), gantry.Motion.Feedback.Position);
         Assert.Equal(StationCylinderState.Up, gantry.PickupHeadPosition);
-        Assert.Equal(StationCylinderState.Down, gantry.ShootingHeadPosition);
+        Assert.Equal(StationCylinderState.Up, gantry.ShootingHeadPosition);
         await WaitUntilAsync(() => teaching.IsReturnFromPickupAllowed);
         var stopAtSafeZ = true;
         gantry.Motion.Feedback.PositionChanged += (_, _, z) =>
@@ -7283,7 +7343,7 @@ public sealed class MachineLifecycleTests
         await teaching.ReturnFromPickupCommand.ExecuteAsync(null).WaitAsync(TimeSpan.FromSeconds(2));
         Assert.False(stopAtSafeZ);
         Assert.Equal((40, 30, 5), gantry.Motion.Feedback.Position);
-        Assert.False(gantry.IsHorizontalMoveAllowed);
+        Assert.True(gantry.IsHorizontalMoveAllowed);
         Assert.False(gantry.Motion.Feedback.IsMoving);
 
         var returning = teaching.ReturnFromPickupCommand.ExecuteAsync(null);
@@ -7291,12 +7351,12 @@ public sealed class MachineLifecycleTests
         Assert.Equal((40, 30, 5), gantry.Motion.Feedback.Position);
         Assert.True(gantry.IsHorizontalMoveAllowed);
         await WaitUntilAsync(() => teaching.IsMoveToPointAllowed);
-        Assert.False(io.GetOutput(OutputIo.PickupHeadVacuumPump));
-        Assert.True(io.GetOutput(OutputIo.ShootingHeadVacuumPump));
+        Assert.True(io.GetOutput(OutputIo.PickupHeadVacuumPump));
+        Assert.False(io.GetOutput(OutputIo.ShootingHeadVacuumPump));
         Assert.False(vacuumChanged);
         Assert.False(movedXyWithHeadDown);
         Assert.Equal(2, loweredAt.Count);
-        Assert.All(loweredAt, position => Assert.Equal((0, 0, 5), position));
+        Assert.All(loweredAt, position => Assert.Equal((40, 30, 5), position));
         Assert.Equal(StationCylinderState.Up, gantry.PickupTablePosition);
         Assert.Equal(MachineAlarm.None, state.Alarm);
     }
@@ -7321,7 +7381,7 @@ public sealed class MachineLifecycleTests
             point => point.Position.Target == TeachingTarget.BoltPickup);
         if (returning)
         {
-            await gantry.MoveToTeachingPositionAsync(teaching.SelectedPoint.Position, settings.BoltFastening.PickupPosition);
+            await gantry.MoveToTeachingPositionAsync(teaching.SelectedPoint.Position, settings.BoltFastening.PickupPosition!);
             // Feedback can change outside the command; an UP request is not confirmation.
             io.SetInputs((InputIo.ShootingHeadUp, false), (InputIo.ShootingHeadDown, true));
         }

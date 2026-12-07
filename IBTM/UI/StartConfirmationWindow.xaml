@@ -19,7 +19,7 @@
         </CollectionViewSource>
         <DataTemplate x:Key="FasteningRow" DataType="{x:Type ui:FasteningResumeRow}">
             <Grid>
-                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                 <TextBlock Text="{Binding Label}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding Label}" Margin="0,0,8,0"/>
                 <TextBlock Grid.Column="1" Text="{Binding Status, Converter={StaticResource UiTextConverter}}" Tag="{Binding Status}" FontSize="12" VerticalAlignment="Center">
                     <TextBlock.Style>
@@ -33,12 +33,21 @@
                         </Style>
                     </TextBlock.Style>
                 </TextBlock>
+                <TextBlock Grid.Column="2" Style="{StaticResource ManualBoltResultLabel}"/>
             </Grid>
         </DataTemplate>
         <Style x:Key="ReviewStatusLabel" TargetType="TextBlock">
             <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}"/>
             <Setter Property="Margin" Value="0,5,16,5"/>
             <Setter Property="TextWrapping" Value="Wrap"/>
+        </Style>
+        <Style x:Key="SupplyPreparationButton" TargetType="Button" BasedOn="{StaticResource SecondaryButtonStyle}">
+            <Setter Property="Height" Value="40"/>
+            <Setter Property="Margin" Value="0,0,0,8"/>
+            <Setter Property="Visibility" Value="Collapsed"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding SelectedStartArea}" Value="{x:Static app:StartArea.Supply}"><Setter Property="Visibility" Value="Visible"/></DataTrigger>
+            </Style.Triggers>
         </Style>
         <Style x:Key="CarrierCylinderButton" TargetType="Button" BasedOn="{StaticResource SecondaryButtonStyle}">
             <Setter Property="Background" Value="{StaticResource AttentionBackgroundBrush}"/>
@@ -215,19 +224,30 @@
                             </TextBlock>
                             <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                                 <StackPanel>
-                                    <TextBlock Style="{StaticResource ErrorTextStyle}" Text="{Binding Alarm, Converter={StaticResource UiTextConverter}}"
-                                        FontWeight="SemiBold"
-                                        Visibility="{Binding HasAlarm, Converter={StaticResource BoolToVis}}"/>
-                                    <TextBlock Style="{StaticResource StatusMessageStyle}" Foreground="{StaticResource AccentAmberBrush}" Text="{Binding AlarmAction}" Margin="0,6,0,8"/>
-                                    <TextBlock Style="{StaticResource ErrorStatusMessageStyle}" x:Name="StartAlarmMessage" Text="{Binding AlarmMessage}"/>
-                                    <TextBlock Style="{StaticResource ErrorStatusMessageStyle}" Text="{Binding ResetError}"/>
                                     <ItemsControl x:Name="StartBlockList" ItemsSource="{Binding StartBlockMessages}">
                                         <ItemsControl.ItemTemplate>
-                                            <DataTemplate>
-                                                <TextBlock Text="{Binding}" TextWrapping="Wrap" Foreground="{StaticResource AccentAmberBrush}" Margin="0,6,0,0"/>
+                                            <DataTemplate DataType="{x:Type ui:StartBlockNotice}">
+                                                <Grid Margin="0,4,0,0">
+                                                    <TextBlock x:Name="AreaLink" TextWrapping="Wrap">
+                                                        <Hyperlink Click="OnStartBlockClick" Foreground="{StaticResource AccentAmberBrush}"><Run Text="{Binding Text, Mode=OneWay}"/></Hyperlink>
+                                                    </TextBlock>
+                                                    <TextBlock x:Name="MachineNotice" Text="{Binding Text}" TextWrapping="Wrap"
+                                                        Foreground="{StaticResource AccentAmberBrush}" Visibility="Collapsed"/>
+                                                </Grid>
+                                                <DataTemplate.Triggers>
+                                                    <DataTrigger Binding="{Binding Area}" Value="{x:Null}">
+                                                        <Setter TargetName="AreaLink" Property="Visibility" Value="Collapsed"/>
+                                                        <Setter TargetName="MachineNotice" Property="Visibility" Value="Visible"/>
+                                                    </DataTrigger>
+                                                </DataTemplate.Triggers>
                                             </DataTemplate>
                                         </ItemsControl.ItemTemplate>
                                     </ItemsControl>
+                                    <TextBlock Style="{StaticResource ErrorTextStyle}" Text="{Binding Alarm, Converter={StaticResource UiTextConverter}}"
+                                        FontWeight="SemiBold"
+                                        Visibility="{Binding HasAlarm, Converter={StaticResource BoolToVis}}"/>
+                                    <TextBlock Style="{StaticResource ErrorStatusMessageStyle}" x:Name="StartAlarmMessage" Text="{Binding AlarmMessage}"/>
+                                    <TextBlock Style="{StaticResource ErrorStatusMessageStyle}" Text="{Binding ResetError}"/>
                                 </StackPanel>
                             </ScrollViewer>
                         </DockPanel>
@@ -259,7 +279,7 @@
                     <ScrollViewer Grid.Row="1" Style="{StaticResource MessageAreaStyle}" Height="40" Margin="0,0,0,4">
                         <TextBlock Text="{Binding StartActionMessage}" TextWrapping="Wrap" Foreground="{StaticResource AccentAmberBrush}"/>
                     </ScrollViewer>
-                    <TabControl Grid.Row="2">
+                    <TabControl x:Name="ControlTabs" Grid.Row="2">
                         <TabItem Header="{ui:Text 'Main controls'}">
                             <Grid>
                                 <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
@@ -280,7 +300,7 @@
                                                         <Setter Property="Content" Value="{ui:Text 'Stop shooting / release vacuum'}"/>
                                                     </DataTrigger>
                                                     <DataTrigger Binding="{Binding SelectedStartArea}" Value="{x:Static app:StartArea.Station2}">
-                                                        <Setter Property="Content" Value="{ui:Text 'Stop shooting / release vacuum'}"/>
+                                                        <Setter Property="Content" Value="{ui:Text 'Stop shooting / release vacuum on both heads'}"/>
                                                     </DataTrigger>
                                                     <DataTrigger Binding="{Binding SelectedStartArea}" Value="{x:Static app:StartArea.Station3}">
                                                         <Setter Property="Content" Value="{ui:Text 'Open NG gripper'}"/>
@@ -291,32 +311,10 @@
                                     </Button>
                                     <Button x:Name="RotateAndReleaseGripperButton" Content="{ui:Text 'Rotate and release gripper'}"
                                         Command="{Binding PrepareStartAreaCommand}" CommandParameter="{x:Static app:StartPreparationAction.RotateAndReleaseGripper}"
-                                        IsEnabled="{Binding Supply.IsRotateAndReleaseAllowed}" Height="40" Margin="0,0,0,8">
-                                        <Button.Style>
-                                            <Style TargetType="Button" BasedOn="{StaticResource SecondaryButtonStyle}">
-                                                <Setter Property="Visibility" Value="Collapsed"/>
-                                                <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding SelectedStartArea}" Value="{x:Static app:StartArea.Supply}">
-                                                        <Setter Property="Visibility" Value="Visible"/>
-                                                    </DataTrigger>
-                                                </Style.Triggers>
-                                            </Style>
-                                        </Button.Style>
-                                    </Button>
+                                        IsEnabled="{Binding Supply.IsRotateAndReleaseAllowed}" Style="{StaticResource SupplyPreparationButton}"/>
                                     <Button Content="{ui:Text 'Move to rotation position'}"
                                         Command="{Binding PrepareStartAreaCommand}" CommandParameter="{x:Static app:StartPreparationAction.MoveToRotationPosition}"
-                                        Height="40" Margin="0,0,0,8">
-                                        <Button.Style>
-                                            <Style TargetType="Button" BasedOn="{StaticResource SecondaryButtonStyle}">
-                                                <Setter Property="Visibility" Value="Collapsed"/>
-                                                <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding SelectedStartArea}" Value="{x:Static app:StartArea.Supply}">
-                                                        <Setter Property="Visibility" Value="Visible"/>
-                                                    </DataTrigger>
-                                                </Style.Triggers>
-                                            </Style>
-                                        </Button.Style>
-                                    </Button>
+                                        Style="{StaticResource SupplyPreparationButton}"/>
                                     <Button Command="{Binding PrepareStartAreaCommand}" CommandParameter="{x:Static app:StartPreparationAction.RaiseTooling}"
                                         Height="40" Margin="0,0,0,8">
                                         <Button.Style>
@@ -667,48 +665,27 @@
 
                                     </StackPanel>
                                 </ScrollViewer>
-                                <UniformGrid Grid.Row="1" Style="{StaticResource CarrierActions}" Margin="0,12,0,0" Columns="2">
+                                <UniformGrid Grid.Row="1" Margin="0,12,0,0" Columns="2">
+                                    <UniformGrid.Style>
+                                        <Style TargetType="UniformGrid" BasedOn="{StaticResource CarrierWorkEditor}">
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding StartStation}" Value="{x:Null}"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
+                                                <DataTrigger Binding="{Binding StartStation.CarrierPresent, FallbackValue=False}" Value="False"><Setter Property="IsEnabled" Value="False"/></DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </UniformGrid.Style>
                                     <Button x:Name="CompleteWorkButton" Content="{ui:Text 'Mark all complete'}" ToolTip="{ui:Text 'Mark work on this carrier complete'}" Command="{Binding ChangeCarrierWorkCommand}"
                                         CommandParameter="{x:Static app:CarrierWorkAction.Complete}" Margin="0,0,4,0" Height="40">
                                         <Button.Style>
                                             <Style TargetType="Button" BasedOn="{StaticResource SecondaryButtonStyle}">
-                                                <Setter Property="IsEnabled" Value="False"/>
                                                 <Style.Triggers>
-                                                    <MultiDataTrigger>
-                                                        <MultiDataTrigger.Conditions>
-                                                            <Condition Binding="{Binding State.Available}" Value="True"/>
-                                                            <Condition Binding="{Binding State.IsRunning}" Value="False"/>
-                                                            <Condition Binding="{Binding ConfirmStartCommand.IsRunning}" Value="False"/>
-                                                            <Condition Binding="{Binding Machine.IsResetting}" Value="False"/>
-                                                            <Condition Binding="{Binding StartStation.CarrierPresent}" Value="True"/>
-                                                            <Condition Binding="{Binding StartStation.Completed}" Value="False"/>
-                                                        </MultiDataTrigger.Conditions>
-                                                        <Setter Property="IsEnabled" Value="True"/>
-                                                    </MultiDataTrigger>
+                                                    <DataTrigger Binding="{Binding StartStation.Completed, FallbackValue=True}" Value="True"><Setter Property="IsEnabled" Value="False"/></DataTrigger>
                                                 </Style.Triggers>
                                             </Style>
                                         </Button.Style>
                                     </Button>
                                     <Button x:Name="ClearWorkButton" Content="{ui:Text 'Rework all'}" ToolTip="{ui:Text 'Clear work records for this carrier'}" Command="{Binding ChangeCarrierWorkCommand}"
-                                        CommandParameter="{x:Static app:CarrierWorkAction.Clear}" Margin="4,0,0,0" Height="40">
-                                        <Button.Style>
-                                            <Style TargetType="Button" BasedOn="{StaticResource SecondaryButtonStyle}">
-                                                <Setter Property="IsEnabled" Value="False"/>
-                                                <Style.Triggers>
-                                                    <MultiDataTrigger>
-                                                        <MultiDataTrigger.Conditions>
-                                                            <Condition Binding="{Binding State.Available}" Value="True"/>
-                                                            <Condition Binding="{Binding State.IsRunning}" Value="False"/>
-                                                            <Condition Binding="{Binding ConfirmStartCommand.IsRunning}" Value="False"/>
-                                                            <Condition Binding="{Binding Machine.IsResetting}" Value="False"/>
-                                                            <Condition Binding="{Binding StartStation.CarrierPresent}" Value="True"/>
-                                                        </MultiDataTrigger.Conditions>
-                                                        <Setter Property="IsEnabled" Value="True"/>
-                                                    </MultiDataTrigger>
-                                                </Style.Triggers>
-                                            </Style>
-                                        </Button.Style>
-                                    </Button>
+                                        CommandParameter="{x:Static app:CarrierWorkAction.Clear}" Margin="4,0,0,0" Height="40" Style="{StaticResource SecondaryButtonStyle}"/>
                                 </UniformGrid>
                             </Grid>
                         </TabItem>
@@ -760,18 +737,11 @@
                                         </ListBox.ItemContainerStyle>
                                     </ListBox>
                                     <StackPanel Grid.Row="2" Margin="0,10,0,0" Style="{StaticResource CarrierWorkEditor}">
-                                        <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                                        <WrapPanel Margin="0,0,0,8">
                                             <TextBlock Text="{Binding SelectedFasteningResumeBolt.HeatSink, Converter={StaticResource UiTextConverter}}" Foreground="{StaticResource TextMutedBrush}" Margin="0,0,8,0"/>
                                             <TextBlock Text="{Binding SelectedFasteningResumeBolt.Label}" FontWeight="SemiBold"/>
-                                            <TextBlock Text="{ui:Text 'Manual completion'}" Foreground="{StaticResource AccentGreenBrush}" Margin="8,0,0,0">
-                                                <TextBlock.Style>
-                                                    <Style TargetType="TextBlock">
-                                                        <Setter Property="Visibility" Value="Collapsed"/>
-                                                        <Style.Triggers><DataTrigger Binding="{Binding SelectedFasteningResumeBolt.Result.Source}" Value="{x:Static core:BoltResultSource.Manual}"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers>
-                                                    </Style>
-                                                </TextBlock.Style>
-                                            </TextBlock>
-                                        </StackPanel>
+                                            <TextBlock Text="{Binding SelectedFasteningResumeBolt.Head, Converter={StaticResource UiTextConverter}}" Foreground="{StaticResource TextMutedBrush}" Margin="8,0,0,0"/>
+                                        </WrapPanel>
                                         <TextBlock Text="{ui:Text 'Remove the bolt before rework.'}" Foreground="{StaticResource AccentRedBrush}" FontWeight="SemiBold" Margin="0,0,0,8" TextWrapping="Wrap">
                                             <TextBlock.Style>
                                                 <Style TargetType="TextBlock">
@@ -843,76 +813,23 @@
 
                     </TabControl>
                     <StackPanel Grid.Row="1">
+                        <StackPanel.Style>
+                            <Style TargetType="StackPanel">
+                                <Setter Property="Visibility" Value="Hidden"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding StartMaterialState}" Value="{x:Static app:StartCheckState.UnfinishedCarrier}">
+                                        <Setter Property="Visibility" Value="Visible"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </StackPanel.Style>
                         <StackPanel Style="{StaticResource PlacementReview}" Margin="0,12,0,0">
                             <CheckBox IsChecked="{Binding IsPlacementResumeConfirmed, Mode=TwoWay}"
-                                IsEnabled="{Binding IsPlacementResumeAvailable}" ToolTipService.ShowOnDisabled="True">
-                                <CheckBox.ToolTip>
-                                    <TextBlock Text="{ui:Text 'Check the seated S1 carrier and the placement records above. Resume requires matching records and the backup plate UP.'}"
-                                        TextWrapping="Wrap" MaxWidth="320"/>
-                                </CheckBox.ToolTip>
-                                <TextBlock Text="{ui:Text 'I checked the carrier and placed PCBs. Resume unfinished placement.'}" TextWrapping="Wrap"/>
-                            </CheckBox>
+                                IsEnabled="{Binding IsPlacementResumeAvailable}" Content="{ui:Text 'Resume placement'}"/>
                         </StackPanel>
                         <StackPanel Style="{StaticResource FasteningReview}" Margin="0,12,0,0">
-                            <TextBlock TextWrapping="Wrap" Margin="0,0,0,8"
-                                Foreground="{StaticResource AccentAmberBrush}">
-                                <TextBlock.Style>
-                                    <Style TargetType="TextBlock">
-                                        <Setter Property="Visibility" Value="Collapsed"/>
-                                        <Style.Triggers>
-                                            <MultiDataTrigger>
-                                                <MultiDataTrigger.Conditions>
-                                                    <Condition Binding="{Binding State.Available}" Value="True"/>
-                                                    <Condition Binding="{Binding StartMaterialState}" Value="{x:Static app:StartCheckState.UnfinishedCarrier}"/>
-                                                    <Condition Binding="{Binding IsFasteningResumeAvailable}" Value="False"/>
-                                                </MultiDataTrigger.Conditions>
-                                                <Setter Property="Visibility" Value="Visible"/>
-                                                <Setter Property="Text" Value="{ui:Text 'Review carrier and records.'}"/>
-                                                <Setter Property="ToolTip" Value="{ui:Text 'Review the current carrier and recipe targets, then select RESET.'}"/>
-                                            </MultiDataTrigger>
-                                            <MultiDataTrigger>
-                                                <MultiDataTrigger.Conditions>
-                                                    <Condition Binding="{Binding State.Available}" Value="True"/>
-                                                    <Condition Binding="{Binding StartMaterialState}" Value="{x:Static app:StartCheckState.UnfinishedCarrier}"/>
-                                                    <Condition Binding="{Binding Fastening.Station.CarrierPresent}" Value="True"/>
-                                                    <Condition Binding="{Binding Fastening.Station.BackupPlate}" Value="{x:Static device:StationCylinderState.Down}"/>
-                                                </MultiDataTrigger.Conditions>
-                                                <Setter Property="Visibility" Value="Visible"/>
-                                                <Setter Property="Text" Value="{ui:Text 'Move backup to fastening height'}"/>
-                                                <Setter Property="ToolTip" Value="{x:Null}"/>
-                                            </MultiDataTrigger>
-                                            <MultiDataTrigger>
-                                                <MultiDataTrigger.Conditions>
-                                                    <Condition Binding="{Binding State.Available}" Value="True"/>
-                                                    <Condition Binding="{Binding StartMaterialState}" Value="{x:Static app:StartCheckState.UnfinishedCarrier}"/>
-                                                    <Condition Binding="{Binding Fastening.Station.CarrierPresent}" Value="True"/>
-                                                    <Condition Binding="{Binding Fastening.Station.BackupPlate}" Value="{x:Static device:StationCylinderState.Between}"/>
-                                                </MultiDataTrigger.Conditions>
-                                                <Setter Property="Visibility" Value="Visible"/>
-                                                <Setter Property="Text" Value="{ui:Text 'Backup plate position unknown'}"/>
-                                                <Setter Property="ToolTip" Value="{x:Null}"/>
-                                            </MultiDataTrigger>
-                                            <MultiDataTrigger>
-                                                <MultiDataTrigger.Conditions>
-                                                    <Condition Binding="{Binding State.Available}" Value="True"/>
-                                                    <Condition Binding="{Binding StartMaterialState}" Value="{x:Static app:StartCheckState.UnfinishedCarrier}"/>
-                                                    <Condition Binding="{Binding Fastening.Station.CarrierPresent}" Value="False"/>
-                                                </MultiDataTrigger.Conditions>
-                                                <Setter Property="Visibility" Value="Visible"/>
-                                                <Setter Property="Text" Value="{ui:Text 'Carrier not detected.'}"/>
-                                                <Setter Property="ToolTip" Value="{ui:Text 'S2 carrier is not detected. Check the actual carrier, then select RESET.'}"/>
-                                            </MultiDataTrigger>
-                                            <DataTrigger Binding="{Binding State.IsRunning}" Value="True">
-                                                <Setter Property="Visibility" Value="Collapsed"/>
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </TextBlock.Style>
-                            </TextBlock>
                             <CheckBox x:Name="ConfirmFasteningResume" IsChecked="{Binding IsFasteningResumeConfirmed, Mode=TwoWay}"
-                                IsEnabled="{Binding IsFasteningResumeAvailable}">
-                                <TextBlock Text="{ui:Text 'I checked the carrier and bolts. Resume unfinished fastening.'}" TextWrapping="Wrap"/>
-                            </CheckBox>
+                                IsEnabled="{Binding IsFasteningResumeAvailable}" Content="{ui:Text 'Resume fastening'}"/>
                         </StackPanel>
                     </StackPanel>
                 </Grid>

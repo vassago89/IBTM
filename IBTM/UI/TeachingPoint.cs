@@ -15,33 +15,6 @@ public class TeachingPoint : ObservableObject
     private readonly TeachingPosition _definition;
     private readonly HeatSinkSlot _pcb;
 
-    public double FasteningZOffset
-    {
-        get
-        {
-            return _definition.Target == TeachingTarget.BoltPreliminaryPosition
-                ? _definition.Bolt?.PreliminaryFasteningZOffset ?? 0 : _definition.Bolt?.FasteningZOffset ?? 0;
-        }
-        set
-        {
-            if (_definition.Bolt is not { } bolt)
-                return;
-            switch (_definition.Target)
-            {
-                case TeachingTarget.BoltPosition:
-                    bolt.FasteningZOffset = value;
-                    break;
-                case TeachingTarget.BoltPreliminaryPosition:
-                    bolt.PreliminaryFasteningZOffset = value;
-                    break;
-                default:
-                    return;
-            }
-            OnPropertyChanged();
-            Refresh();
-        }
-    }
-
     public TeachingPoint(TeachingPosition definition, MachineSettings settings, RecipeManager recipes,
         HeatSinkSlot pcb = HeatSinkSlot.HeatSink1)
     {
@@ -100,8 +73,7 @@ public class TeachingPoint : ObservableObject
                 case TeachingTarget.SafeZ:
                     return _definition.MotionGroup == MotionGroup.PcbSupply
                         ? _settings.PcbSupply : _settings.BoltFastening;
-                case TeachingTarget.BoltPickup
-                    or TeachingTarget.ShootingHeadPreliminaryZ
+                case TeachingTarget.BoltPickup or TeachingTarget.PickupHeadPreliminaryZ
                     or TeachingTarget.ShootingHeadFasteningZ or TeachingTarget.PickupHeadFasteningZ:
                     return _settings.BoltFastening;
                 case TeachingTarget.BackupTransferHeight or TeachingTarget.BackupFasteningHeight:
@@ -147,10 +119,8 @@ public class TeachingPoint : ObservableObject
                 case TeachingTarget.BoltPosition:
                     return _definition.Bolt is { IsFasteningPositionDefined: true } bolt
                         ? _settings.BoltFastening.GetBoltPosition(bolt) : null;
-                case TeachingTarget.BoltPreliminaryPosition:
-                    return _definition.Bolt!.PreliminaryFasteningPosition;
-                case TeachingTarget.ShootingHeadPreliminaryZ:
-                    return _settings.BoltFastening.ShootingPreliminaryZ is { } preliminaryZ ? new() { Z = preliminaryZ } : null;
+                case TeachingTarget.PickupHeadPreliminaryZ:
+                    return _settings.BoltFastening.PickupPreliminaryZ is { } preliminaryZ ? new() { Z = preliminaryZ } : null;
                 case TeachingTarget.ShootingHeadFasteningZ:
                     return new() { Z = _settings.BoltFastening.ShootingHead.FasteningZ };
                 case TeachingTarget.PickupHeadFasteningZ:
@@ -208,15 +178,9 @@ public class TeachingPoint : ObservableObject
             if (Inspection is { } inspection)
                 return inspection.Name;
             if (_definition.Bolt is { } bolt)
-            {
-                if (_definition.Target == TeachingTarget.BoltPreliminaryPosition)
-                    return UiText.Format($"{BoltLabel} Shooting pre-tightening");
-                if (_definition.Target == TeachingTarget.BoltPosition && bolt.Head == FasteningHead.Pickup)
-                    return UiText.Format($"{BoltLabel} Pickup final tightening");
-                return _definition.Target == TeachingTarget.BoltPosition
-                    ? UiText.Format($"{BoltLabel} Fastening · {UiText.Get(bolt.Head)}")
-                    : UiText.Format($"{BoltLabel} Inspection");
-            }
+                return bolt.Head == FasteningHead.Pickup
+                    ? UiText.Format($"{BoltLabel} · Shared XY for pre-tightening and final tightening")
+                    : UiText.Format($"{BoltLabel} · Final tightening XY");
 
             if (_definition.Target == TeachingTarget.SafeZ && _definition.MotionGroup == MotionGroup.PcbSupply)
                 return UiText.Get("PCB Travel Z");
@@ -230,8 +194,6 @@ public class TeachingPoint : ObservableObject
         {
             switch (_definition.Target)
             {
-                case TeachingTarget.BoltPreliminaryPosition:
-                    return TeachingPointGroup.ShootingFastening;
                 case TeachingTarget.BoltPosition or TeachingTarget.BoltReference:
                     return _definition.Bolt!.Head == FasteningHead.Shooting
                         ? TeachingPointGroup.ShootingFastening : TeachingPointGroup.PickupFastening;
@@ -239,7 +201,7 @@ public class TeachingPoint : ObservableObject
                     return TeachingPointGroup.CarrierTransfer;
                 case TeachingTarget.BackupTransferHeight or TeachingTarget.BackupFasteningHeight:
                     return TeachingPointGroup.Backup;
-                case TeachingTarget.SafeZ or TeachingTarget.ShootingHeadPreliminaryZ
+                case TeachingTarget.SafeZ or TeachingTarget.PickupHeadPreliminaryZ
                     or TeachingTarget.ShootingHeadFasteningZ or TeachingTarget.PickupHeadFasteningZ:
                     return TeachingPointGroup.MachineReference;
                 default:
@@ -256,8 +218,6 @@ public class TeachingPoint : ObservableObject
                 return inspection.PositionLabel;
             if (Coordinates is not { } position)
                 return UiText.Get("Not taught");
-            if (_definition.Target == TeachingTarget.BoltPosition)
-                return $"X {position.X:F3}  Y {position.Y:F3}  Z {position.Z:F3}";
             switch (_definition.Mode)
             {
                 case TeachMode.Image or TeachMode.XYOnly:
@@ -332,11 +292,8 @@ public class TeachingPoint : ObservableObject
                 _definition.Bolt!.FasteningX = position.X;
                 _definition.Bolt.FasteningY = position.Y;
                 break;
-            case TeachingTarget.BoltPreliminaryPosition:
-                _definition.Bolt!.PreliminaryFasteningPosition = new() { X = position.X, Y = position.Y };
-                break;
-            case TeachingTarget.ShootingHeadPreliminaryZ:
-                _settings.BoltFastening.ShootingPreliminaryZ = position.Z;
+            case TeachingTarget.PickupHeadPreliminaryZ:
+                _settings.BoltFastening.PickupPreliminaryZ = position.Z;
                 break;
             case TeachingTarget.ShootingHeadFasteningZ:
                 _settings.BoltFastening.ShootingHead.FasteningZ = position.Z;
@@ -382,8 +339,6 @@ public class TeachingPoint : ObservableObject
         {
             var position = Coordinates ?? throw new MotionInterlockException(
                 UiText.Get("Record the selected teaching position before moving."));
-            if (_definition.Target == TeachingTarget.BoltPreliminaryPosition)
-                return _settings.BoltFastening.GetBoltPosition(_definition.Bolt!, preliminary: true);
             return new()
             {
                 X = position.X,
@@ -408,9 +363,9 @@ public enum TeachingPointGroup
     CarrierTransfer,
     [Description("Reference positions")]
     MachineReference,
-    [Description("Shooting")]
+    [Description("PCB (shooting head)")]
     ShootingFastening,
-    [Description("Pickup")]
+    [Description("IPM (pickup head)")]
     PickupFastening,
     [Description("S2 Backup")]
     Backup,

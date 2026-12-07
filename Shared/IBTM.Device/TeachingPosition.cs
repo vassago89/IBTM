@@ -82,11 +82,8 @@ public enum TeachingTarget
     [Description("Gantry Waiting Position")]
     InspectionWaiting,
 
-    [Description("Shooting pre-tightening")]
-    BoltPreliminaryPosition,
-
-    [Description("Shooting IPM preliminary Z")]
-    ShootingHeadPreliminaryZ,
+    [Description("Pickup IPM preliminary Z")]
+    PickupHeadPreliminaryZ,
 
     [Description("Transfer height")]
     BackupTransferHeight,

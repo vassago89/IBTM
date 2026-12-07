@@ -103,17 +103,6 @@ public sealed class BoltPoint
         }
     }
 
-    public double FasteningZOffset
-    {
-        get;
-        set
-        {
-            if (!double.IsFinite(value))
-                throw new ArgumentOutOfRangeException(nameof(value), UiText.Get("Use a finite Z offset in millimetres."));
-            field = value;
-        }
-    }
-
     public double FeedDistance
     {
         get;
@@ -135,21 +124,6 @@ public sealed class BoltPoint
             field = value;
         }
     } = 1;
-
-    // XY only; Z is the shooting preliminary reference plus the per-bolt offset.
-    [JsonPropertyName("FinalFasteningPosition")]
-    public AxisPosition? PreliminaryFasteningPosition { get; set; }
-
-    public double PreliminaryFasteningZOffset
-    {
-        get;
-        set
-        {
-            if (!double.IsFinite(value))
-                throw new ArgumentOutOfRangeException(nameof(value), UiText.Get("Use a finite Z offset in millimetres."));
-            field = value;
-        }
-    }
 
     [JsonPropertyName("FinalFeedDistance")]
     public double PreliminaryFeedDistance

@@ -11,6 +11,11 @@ public sealed record FiducialObservation(Point2D Reference, Point2D Measured, do
 public sealed record PcbAlignment(DateTimeOffset RecordedAt, FiducialObservation First, FiducialObservation Second)
 {
     [JsonIgnore]
+    public Point2D MidpointOffsetMm => new(
+        (First.Measured.X + Second.Measured.X - First.Reference.X - Second.Reference.X) / 2,
+        (First.Measured.Y + Second.Measured.Y - First.Reference.Y - Second.Reference.Y) / 2);
+
+    [JsonIgnore]
     public double AngleDegrees
     {
         get

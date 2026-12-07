@@ -38,14 +38,29 @@ public partial class StartConfirmationWindow : Window
     {
         CancelButton.Focus();
         await _viewModel.CheckStartCommand.ExecuteAsync(null);
-        var checks = _viewModel.Machine.StartChecks;
-        if (checks[StartArea.Station3] == StartCheckState.NgGripperCheckRequired)
-            _viewModel.SelectStartAreaCommand.Execute(StartArea.Station3);
-        else if (checks[StartArea.Station1] == StartCheckState.UnfinishedCarrier)
-            _viewModel.SelectStartAreaCommand.Execute(StartArea.Station1);
-        else if (checks[StartArea.Station2] == StartCheckState.UnfinishedCarrier)
-            _viewModel.SelectStartAreaCommand.Execute(StartArea.Station2);
+        var messages = _viewModel.StartBlockMessages;
+        var first = messages.FirstOrDefault(message => message.Area == StartArea.Station3)
+            ?? messages.FirstOrDefault(message => message.Area.HasValue);
+        if (first?.Area is { } area)
+            ShowStartArea(area);
         FasteningHeatSinkSelector.SelectedValue = _viewModel.SelectedFasteningResumeBolt?.HeatSink ?? HeatSinkSlot.HeatSink1;
+    }
+
+    private void OnStartBlockClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkContentElement { DataContext: StartBlockNotice { Area: { } area } notice })
+            return;
+        ShowStartArea(area);
+        if (notice.BoltId is { } id && _viewModel.FasteningResumeBolts.FirstOrDefault(
+            bolt => bolt.BoltId == id && bolt.Result?.Source == BoltResultSource.Interrupted) is { } row)
+            ShowInterruptedBolt(row);
+    }
+
+    private void ShowStartArea(StartArea area)
+    {
+        _viewModel.SelectStartAreaCommand.Execute(area == StartArea.PickupHead ? StartArea.Station2 : area);
+        ControlTabs.SelectedIndex = area == StartArea.PickupHead ? 1 : 0;
+        ReviewTabs.SelectedIndex = 0;
     }
 
     private void OnStartAreaChanged(object sender, SelectionChangedEventArgs e)
@@ -80,8 +95,12 @@ public partial class StartConfirmationWindow : Window
 
     private void OnInterruptedBoltClick(object sender, RoutedEventArgs e)
     {
-        if (sender is not Button { DataContext: FasteningResumeRow row })
-            return;
+        if (sender is Button { DataContext: FasteningResumeRow row })
+            ShowInterruptedBolt(row);
+    }
+
+    private void ShowInterruptedBolt(FasteningResumeRow row)
+    {
         ReviewTabs.SelectedIndex = 1;
         FasteningHeatSinkSelector.SelectedValue = row.HeatSink;
         _viewModel.SelectedFasteningResumeBolt = row;

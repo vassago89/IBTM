@@ -1,11 +1,34 @@
 using System;
 using IBTM.Core;
+using IBTM.UI;
 using Xunit;
 
 namespace IBTM.Virtual.Tests;
 
 public sealed class HeatSinkAssemblyTests
 {
+    [Fact]
+    public void EditingAnotherBoltKeepsDryPreliminaryNgAfterMeasuredFinal()
+    {
+        var assembly = new HeatSinkAssembly(HeatSinkSlot.HeatSink1);
+        var ipm = Guid.NewGuid();
+        var preliminary = new BoltResult(true, null, BoltResultSource.DryRun) { Stage = BoltFasteningStage.Preliminary };
+        var final = new BoltResult(true, 8) { Stage = BoltFasteningStage.Final, PreliminaryResult = preliminary };
+        assembly.RecordBolt(FasteningHead.Pickup, ipm, preliminary);
+        assembly.RecordBolt(FasteningHead.Pickup, ipm, final);
+        assembly.ChangeBoltResult(FasteningHead.Shooting, Guid.NewGuid(), new(true, null, BoltResultSource.Manual));
+        assembly.CompleteFastening();
+        Assert.Equal(AssemblyResult.Ng, assembly.FasteningResult);
+        Assert.Equal("NG", new FasteningResumeRow(ipm, "IPM 1", assembly.HeatSink, FasteningHead.Pickup, final).Status);
+        var row = new PcbBoltResultView(ipm, 1, FasteningHead.Pickup, final, null);
+        Assert.Equal("NG", row.Verdict);
+        Assert.Equal("OK", row.StageVerdict);
+
+        assembly.ChangeBoltResult(FasteningHead.Pickup, ipm, final with { Source = BoltResultSource.Manual });
+        assembly.CompleteFastening();
+        Assert.Equal(AssemblyResult.Ok, assembly.FasteningResult);
+    }
+
     [Fact]
     public void FiducialExclusionKeepsBarcodeFasteningAndHeightNg()
     {

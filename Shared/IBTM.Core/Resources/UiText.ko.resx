@@ -229,7 +229,7 @@
     <value>이름</value>
   </data>
   <data name="bolt pickup (feeder)" xml:space="preserve">
-    <value>볼트 픽업 (피더)</value>
+    <value>IPM 볼트 픽업 위치 (피더)</value>
   </data>
   <data name="bolt results" xml:space="preserve">
     <value>볼트 결과</value>
@@ -334,7 +334,7 @@
     <value>클립보드 사용 불가: {0}</value>
   </data>
   <data name="close doors" xml:space="preserve">
-    <value>도어 열림</value>
+    <value>도어 닫기</value>
   </data>
   <data name="close doors, then press reset" xml:space="preserve">
     <value>도어 닫은 후 리셋</value>
@@ -1506,8 +1506,10 @@
   <data name="pickup head down" xml:space="preserve">
     <value>픽업 헤드 하강</value>
   </data>
+  <data name="pickup ipm preliminary z" xml:space="preserve"><value>픽업 IPM 가체결 시작 높이</value></data>
+  <data name="teach pickup ipm preliminary z before moving." xml:space="preserve"><value>픽업 IPM 가체결 시작 높이 티칭 필요</value></data>
   <data name="pickup ipm final z" xml:space="preserve">
-    <value>픽업 IPM 본체결 Z</value>
+    <value>픽업 IPM 본체결 시작 높이</value>
   </data>
   <data name="pickup head up" xml:space="preserve">
     <value>픽업 헤드 상승</value>
@@ -1857,8 +1859,8 @@
   <data name="rx starts with the tx frame; {0} byte(s) follow it." xml:space="preserve">
     <value>송신 프레임과 같은 수신 시작부 이후 {0}바이트</value>
   </data>
-  <data name="safe z → raise pickup head" xml:space="preserve">
-    <value>안전 높이 → 헤드 상승</value>
+  <data name="return from pickup" xml:space="preserve">
+    <value>피더에서 복귀</value>
   </data>
   <data name="safety" xml:space="preserve">
     <value>안전</value>
@@ -2023,7 +2025,7 @@
     <value>슈팅 헤드 하강</value>
   </data>
   <data name="shooting pcb final z" xml:space="preserve">
-    <value>슈팅 PCB 본체결 Z</value>
+    <value>슈팅 PCB 본체결 시작 높이</value>
   </data>
   <data name="shooting head up" xml:space="preserve">
     <value>슈팅 헤드 상승</value>
@@ -2036,9 +2038,6 @@
   </data>
   <data name="shooting tube bolt detected" xml:space="preserve">
     <value>슈팅 튜브 볼트 감지</value>
-  </data>
-  <data name="shooting vacuum" xml:space="preserve">
-    <value>슈팅 진공</value>
   </data>
   <data name="shutdown could not be completed.&#10;" xml:space="preserve">
     <value>종료 미완료
@@ -2451,9 +2450,6 @@
   <data name="z accel / decel: blank = x / y" xml:space="preserve">
     <value>Z 가감속: 빈칸이면 X/Y 값 사용</value>
   </data>
-  <data name="fastening start offset (mm)" xml:space="preserve">
-    <value>체결 시작 오프셋 (mm)</value>
-  </data>
   <data name="z → common safe z" xml:space="preserve">
     <value>Z → 안전 높이</value>
   </data>
@@ -2474,14 +2470,11 @@
 
 {1}</value>
   </data>
-  <data name="{0} fastening · {1}" xml:space="preserve">
-    <value>{0} 체결 {1}</value>
+  <data name="{0} · shared xy for pre-tightening and final tightening" xml:space="preserve">
+    <value>{0} · 가체결·본체결 공통 XY</value>
   </data>
   <data name="{0} images" xml:space="preserve">
     <value>{0}장</value>
-  </data>
-  <data name="{0} inspection" xml:space="preserve">
-    <value>{0} 검사</value>
   </data>
   <data name="{0} items" xml:space="preserve">
     <value>{0}개</value>
@@ -2954,9 +2947,6 @@
   <data name="check s2 before resuming fastening." xml:space="preserve">
     <value>체결 재개 전 S2 확인</value>
   </data>
-  <data name="i checked the carrier and bolts. resume unfinished fastening." xml:space="preserve">
-    <value>캐리어와 볼트 확인</value>
-  </data>
   <data name="count reset failed: {0}" xml:space="preserve">
     <value>수량 초기화 실패: {0}</value>
   </data>
@@ -3011,9 +3001,6 @@
   <data name="motion refresh interval (ms, all units)" xml:space="preserve">
     <value>갱신 주기 (ms)</value>
   </data>
-  <data name="1-stage fastening" xml:space="preserve">
-    <value>1단 체결</value>
-  </data>
   <data name="pre-tightening" xml:space="preserve">
     <value>가체결</value>
   </data>
@@ -3030,7 +3017,7 @@
   <data name="final tightening complete" xml:space="preserve"><value>본체결 완료</value></data>
   <data name="pre-tightening cannot be marked complete for this bolt." xml:space="preserve"><value>이 볼트는 가체결 완료로 처리할 수 없음</value></data>
   <data name="remaining bolts: {0}" xml:space="preserve">
-    <value>남은 볼트: {0}개</value>
+    <value>전체 남은 볼트 {0}개</value>
   </data>
   <data name="pre-tightening ng: skip final tightening" xml:space="preserve">
     <value>가체결 NG: 본체결 생략</value>
@@ -3106,12 +3093,6 @@
   </data>
   <data name="wait for the current operation to finish." xml:space="preserve">
     <value>동작 중</value>
-  </data>
-  <data name="review the current carrier and recipe targets, then select reset." xml:space="preserve">
-    <value>캐리어 레시피 확인 후 리셋</value>
-  </data>
-  <data name="s2 carrier is not detected. check the actual carrier, then select reset." xml:space="preserve">
-    <value>S2 캐리어 미감지 실물 확인 후 리셋</value>
   </data>
   <data name="review unfinished carriers before starting" xml:space="preserve">
     <value>미완료 캐리어 확인</value>
@@ -3209,9 +3190,6 @@
   <data name="head order" xml:space="preserve">
     <value>체결 순서</value>
   </data>
-  <data name="final tightening position is not ready." xml:space="preserve">
-    <value>본체결 위치 헤드 테이블 확인</value>
-  </data>
   <data name="fastening head or table feedback was lost." xml:space="preserve">
     <value>체결 헤드 테이블 위치 신호 확인</value>
   </data>
@@ -3220,9 +3198,6 @@
   </data>
   <data name="preset delay must be 0 ms or greater." xml:space="preserve">
     <value>프리셋 대기: 0ms 이상 입력</value>
-  </data>
-  <data name="i checked the carrier and placed pcbs. resume unfinished placement." xml:space="preserve">
-    <value>캐리어와 PCB 확인</value>
   </data>
   <data name="release material grip" xml:space="preserve">
     <value>소재 해제</value>
@@ -3261,20 +3236,15 @@
   <data name="finish or release the ng carrier transfer and confirm the gripper is open before standby." xml:space="preserve">
     <value>NG 이송 완료 또는 캐리어를 받친 뒤 그리퍼 열기</value>
   </data>
+  <data name="teach the pickup feeder position before moving." xml:space="preserve"><value>픽업 헤드의 피더 위치 티칭 필요</value></data>
   <data name="teach the first shooting bolt before moving fastening to standby." xml:space="preserve">
     <value>첫 슈팅 볼트 위치 티칭 필요</value>
   </data>
   <data name="confirm the selected support or stopper up/down sensors before operating it." xml:space="preserve">
     <value>백업과 스토퍼 상승/하강 센서 확인</value>
   </data>
-  <data name="check the seated s1 carrier and the placement records above. resume requires matching records and the backup plate up." xml:space="preserve">
-    <value>S1 실물 기록 일치, 백업 상승</value>
-  </data>
   <data name="reverse run time limit 설정 확인" xml:space="preserve">
     <value>Reverse run time limit 설정 확인</value>
-  </data>
-  <data name="review carrier and records." xml:space="preserve">
-    <value>캐리어 기록 확인</value>
   </data>
   <data name="carrier not detected." xml:space="preserve">
     <value>캐리어 미감지</value>
@@ -3296,9 +3266,6 @@
   </data>
   <data name="raise handler / ipm" xml:space="preserve">
     <value>헤드·IPM 상승</value>
-  </data>
-  <data name="raise pickup head / table" xml:space="preserve">
-    <value>헤드·테이블 상승</value>
   </data>
   <data name="raise shooting head" xml:space="preserve">
     <value>헤드 상승</value>
@@ -3328,9 +3295,8 @@
   <data name="torque curve stop wait (s)" xml:space="preserve"><value>그래프 종료 대기 (s)</value></data>
   <data name="total readiness query timeout = entered value × read attempts + status poll interval" xml:space="preserve"><value>실제 제한시간 = 입력값 × 읽기 시도 횟수 + 상태 조회 주기</value></data>
   <data name="closes the connection if the sdk does not finish a request. does not change the fixed hcomm response timeout." xml:space="preserve"><value>SDK 시간 초과 시 연결 종료 통신 응답 제한 1초 고정</value></data>
-  <data name="final tightening before retightening" xml:space="preserve"><value>본체결 추가 체결 전</value></data>
-  <data name="retightening" xml:space="preserve"><value>추가 체결</value></data>
-  <data name="retightening pending" xml:space="preserve"><value>추가 체결 대기</value></data>
+  <data name="final tightening before retightening" xml:space="preserve"><value>1차 본체결</value></data>
+  <data name="retightening" xml:space="preserve"><value>추가 본체결</value></data>
   <data name="exclude data matrix from ng" xml:space="preserve"><value>데이터 매트릭스 NG 제외</value></data>
   <data name="excluded from ng" xml:space="preserve"><value>NG 판정 제외</value></data>
   <data name="recognized" xml:space="preserve"><value>인식</value></data>
@@ -3350,8 +3316,10 @@
   </data>
   <data name="fastening interrupted" xml:space="preserve"><value>체결 중단</value></data>
   <data name="remove the bolt before rework." xml:space="preserve"><value>볼트 제거 후 재작업</value></data>
-  <data name="removed · rework" xml:space="preserve"><value>재작업</value></data>
+  <data name="removed · rework" xml:space="preserve"><value>제거 후 재작업</value></data>
   <data name="remove interrupted bolts and confirm rework before starting." xml:space="preserve"><value>중단된 볼트 제거 재작업 확인 필요</value></data>
+  <data name="remove the bolt from the pickup head before starting." xml:space="preserve"><value>시작 전 픽업 헤드의 볼트 제거 필요</value></data>
+  <data name="pickup vacuum lost before ipm pre-tightening." xml:space="preserve"><value>IPM 가체결 전 픽업 흡착 풀림</value></data>
   <data name="station to standby" xml:space="preserve"><value>대기 이동</value></data>
   <data name="move placement to standby before supply." xml:space="preserve"><value>안착부부터 대기 위치로 이동</value></data>
   <data name="main controls" xml:space="preserve"><value>조작</value></data>
@@ -3388,8 +3356,8 @@
   <data name="z feed during fastening" xml:space="preserve">
     <value>체결 중 Z 하강</value>
   </data>
-  <data name="distance (+mm)" xml:space="preserve">
-    <value>거리 (+mm)</value>
+  <data name="descent (mm)" xml:space="preserve">
+    <value>하강 거리 (mm)</value>
   </data>
   <data name="time (s)" xml:space="preserve">
     <value>시간 (s)</value>
@@ -3397,26 +3365,8 @@
   <data name="0 = no movement" xml:space="preserve">
     <value>0 = 이동 안 함</value>
   </data>
-  <data name="{0} pickup final tightening" xml:space="preserve">
-    <value>{0} 픽업 본체결</value>
-  </data>
   <data name="z feed distance (mm)" xml:space="preserve">
     <value>실제 하강 (mm)</value>
-  </data>
-  <data name="shooting pre-tightening" xml:space="preserve">
-    <value>슈팅 가체결</value>
-  </data>
-  <data name="{0} shooting pre-tightening" xml:space="preserve">
-    <value>{0} 슈팅 가체결</value>
-  </data>
-  <data name="pickup final tightening preset" xml:space="preserve">
-    <value>픽업 본체결 프리셋</value>
-  </data>
-  <data name="shooting ipm preliminary preset" xml:space="preserve">
-    <value>슈팅 IPM 가체결 프리셋</value>
-  </data>
-  <data name="shooting pcb final preset" xml:space="preserve">
-    <value>슈팅 PCB 본체결 프리셋</value>
   </data>
   <data name="fastening z acceleration (s)" xml:space="preserve">
     <value>체결 Z 가속 (s)</value>
@@ -3439,7 +3389,6 @@
   <data name="barcode not read" xml:space="preserve"><value>바코드 미인식</value></data>
   <data name="placement ipm delay (s)" xml:space="preserve"><value>안착 IPM 동작 후 대기 (s)</value></data>
   <data name="transfer &amp; placement" xml:space="preserve"><value>이송 안착</value></data>
-  <data name="presets &amp; order" xml:space="preserve"><value>프리셋 순서</value></data>
   <data name="fastening z feed" xml:space="preserve"><value>체결 Z 이동</value></data>
   <data name="stop z feed when fastening completes" xml:space="preserve"><value>체결 완료 시 Z 이동 정지</value></data>
   <data name="graphs" xml:space="preserve"><value>그래프</value></data>
@@ -3455,12 +3404,10 @@
   <data name="ipm → pcb" xml:space="preserve">
     <value>IPM → PCB</value>
   </data>
-  <data name="retighten first ipm bolt on each pcb" xml:space="preserve"><value>각 PCB 첫 IPM 볼트 추가 본체결</value></data>
-  <data name="shooting ipm preliminary z" xml:space="preserve"><value>슈팅 IPM 가체결 Z</value></data>
-  <data name="fastening start delay (s)" xml:space="preserve"><value>체결 시작 대기 (s)</value></data>
-  <data name="shooting ipm preliminary" xml:space="preserve"><value>슈팅 IPM 가체결</value></data>
-  <data name="pickup ipm final" xml:space="preserve"><value>픽업 IPM 본체결</value></data>
-  <data name="shooting pcb final" xml:space="preserve"><value>슈팅 PCB 본체결</value></data>
+  <data name="start delay (s)" xml:space="preserve"><value>시작 대기 (s)</value></data>
+  <data name="pickup ipm preliminary" xml:space="preserve"><value>픽업 · IPM 가체결</value></data>
+  <data name="pickup ipm final" xml:space="preserve"><value>픽업 · IPM 본체결</value></data>
+  <data name="shooting pcb final" xml:space="preserve"><value>슈팅 · PCB 본체결</value></data>
   <data name="status poll interval (s)" xml:space="preserve"><value>상태 조회 주기 (s)</value></data>
   <data name="status poll interval must be greater than 0 s." xml:space="preserve"><value>상태 조회 주기는 0초보다 커야 함</value></data>
   <data name="device" xml:space="preserve">
@@ -3489,7 +3436,6 @@
   <data name="s2 backup did not reach the target height" xml:space="preserve"><value>S2 백업 목표 높이 미도착</value></data>
   <data name="backup height (mm)" xml:space="preserve"><value>백업 높이 (mm)</value></data>
   <data name="raise fastening heads and pickup table" xml:space="preserve"><value>체결 헤드·픽업 테이블 상승 필요</value></data>
-  <data name="move backup to fastening height" xml:space="preserve"><value>백업 체결 높이로 이동 필요</value></data>
   <data name="ip address" xml:space="preserve"><value>IP 주소</value></data>
   <data name="select a data matrix." xml:space="preserve">
     <value>데이터 매트릭스를 선택해 주세요</value>
@@ -3614,12 +3560,33 @@
   <data name="start blocked" xml:space="preserve"><value>시작 조건 확인</value></data>
   <data name="vacuum releases on start" xml:space="preserve"><value>시작 시 진공 해제</value></data>
   <data name="reinspect on start" xml:space="preserve"><value>시작 시 재검사</value></data>
-  <data name="supply: pcb held outside the handoff position" xml:space="preserve"><value>공급부 · PCB를 잡고 있으나 인계 위치가 아님</value></data>
-  <data name="placement: pcb vacuum detected" xml:space="preserve"><value>안착부 · PCB 진공 감지 ON</value></data>
-  <data name="s3: support the carrier and check the ng gripper" xml:space="preserve"><value>S3 · 캐리어를 받친 후 NG 그리퍼 확인</value></data>
-  <data name="s1: review pcb placement and confirm resume" xml:space="preserve"><value>S1 · PCB 안착 기록·재개 확인 필요</value></data>
-  <data name="s2: remove interrupted bolts and confirm rework" xml:space="preserve"><value>S2 · 체결 중단 볼트 제거·재작업 확인 필요</value></data>
-  <data name="s2: review bolt work and confirm resume" xml:space="preserve"><value>S2 · 볼트 작업 기록·재개 확인 필요</value></data>
+  <data name="supply: support the pcb and release the fixer and gripper" xml:space="preserve"><value>공급부 · PCB를 받친 뒤 ‘고정·그리퍼 해제’</value></data>
+  <data name="placement: support the pcb and release vacuum" xml:space="preserve"><value>안착부 · PCB를 받친 뒤 ‘흡착 해제’</value></data>
+  <data name="s2: hold the bolt and switch off the pickup head vacuum pump" xml:space="preserve"><value>S2 · 볼트를 받치고 개별 I/O에서 ‘픽업 헤드 진공 펌프’가 ON이면 끄기 → 볼트 제거 후 진공 감지 OFF 확인</value></data>
+  <data name="s3: support the carrier and open the gripper" xml:space="preserve"><value>S3 · 캐리어를 받친 뒤 ‘그리퍼 열기’</value></data>
+  <data name="placement: remove the pcb before homing" xml:space="preserve"><value>안착부 · 핸들러에서 PCB를 꺼낸 뒤 전체 원점 복귀</value></data>
+  <data name="s1: record placed pcbs or rework all if none are placed" xml:space="preserve"><value>S1 · 안착된 PCB는 ‘개별 확인’에서 완료 처리 · 안착된 PCB가 없으면 ‘개요’에서 ‘전체 재작업’</value></data>
+  <data name="s1: raise the backup to resume placement" xml:space="preserve"><value>S1 · 안착을 재개하려면 ‘백업 상승’</value></data>
+  <data name="s1: check the backup position before resuming" xml:space="preserve"><value>S1 · 백업 위치 미확인 · 안착을 재개하려면 상승 상태 확인</value></data>
+  <data name="s1: check detected heat sinks against the placement record" xml:space="preserve"><value>S1 · 히트싱크 감지 상태와 ‘개별 확인’의 안착 기록 확인</value></data>
+  <data name="s1: check placed pcbs and select resume placement" xml:space="preserve"><value>S1 · 안착된 PCB를 확인한 뒤 ‘안착 재개’ 체크</value></data>
+  <data name="s2 · {0} · {1} interrupted. remove the bolt, then select rework after removal." xml:space="preserve"><value>S2 · {0} · {1} 체결 중단 · 볼트를 빼고 ‘제거 후 재작업’</value></data>
+  <data name="s2 · {0}: interrupted fastening. check heat sink detection." xml:space="preserve"><value>S2 · {0} 체결 중단 · 히트싱크 감지 확인</value></data>
+  <data name="s2 · {0}: interrupted bolt missing from this recipe. check the recipe used for fastening." xml:space="preserve"><value>S2 · {0} 중단 볼트가 현재 레시피에 없음 · 체결에 사용한 레시피 확인</value></data>
+  <data name="s2: move the backup to fastening height to resume" xml:space="preserve"><value>S2 · 체결을 재개하려면 백업을 ‘체결 높이’로 이동</value></data>
+  <data name="s2: check the backup position before resuming" xml:space="preserve"><value>S2 · 백업 위치 미확인 · 체결을 재개하려면 체결 높이 확인</value></data>
+  <data name="s2: check detected heat sinks and recipe bolts" xml:space="preserve"><value>S2 · 감지된 히트싱크와 현재 레시피의 볼트 목록 확인</value></data>
+  <data name="s2: no bolts registered for {0}. check the selected recipe." xml:space="preserve"><value>S2 · {0}에 등록된 볼트 없음 · 레시피 선택과 볼트 등록 확인</value></data>
+  <data name="s2: check the bolt records and select resume fastening" xml:space="preserve"><value>S2 · 볼트별 작업 기록을 확인한 뒤 ‘체결 재개’ 체크</value></data>
+  <data name="check i/o communication" xml:space="preserve"><value>I/O 통신 상태 확인</value></data>
+  <data name="e-stop released. press reset." xml:space="preserve"><value>비상정지 해제됨 · 리셋 필요</value></data>
+  <data name="release the emergency stop when safe" xml:space="preserve"><value>안전 확인 후 비상정지 해제</value></data>
+  <data name="doors closed. press reset." xml:space="preserve"><value>도어 닫힘 · 리셋 필요</value></data>
+  <data name="servo main power is off. press reset on the machine panel." xml:space="preserve"><value>서보 주전원 OFF · 설비 조작반의 리셋 버튼 누르기</value></data>
+  <data name="air pressure restored. press reset." xml:space="preserve"><value>공압 정상 · 리셋 필요</value></data>
+  <data name="restore air pressure" xml:space="preserve"><value>공압 복구 필요</value></data>
+  <data name="resume placement" xml:space="preserve"><value>안착 재개</value></data>
+  <data name="resume fastening" xml:space="preserve"><value>체결 재개</value></data>
   <data name="a bolt image requires a nonempty guid; use null for data matrix." xml:space="preserve">
     <value>볼트 이미지에 유효한 GUID가 필요함 · 데이터 매트릭스는 null 사용</value>
   </data>
@@ -3884,8 +3851,8 @@
   <data name="io bolt presets are 1, 2 and 3." xml:space="preserve">
     <value>I/O 체결 프리셋은 1, 2, 3 사용</value>
   </data>
-  <data name="ipm bolt {0}, {1}: shooting vacuum not detected after {2} pickup attempts." xml:space="preserve">
-    <value>IPM 볼트 {0}, {1} · 픽업 {2}회 시도 후 슈팅 진공 미감지</value>
+  <data name="ipm bolt {0}, {1}: pickup vacuum not detected after {2} pickup attempts." xml:space="preserve">
+    <value>IPM 볼트 {0}, {1} · 픽업 {2}회 시도 후 픽업 진공 미감지</value>
   </data>
   <data name="ipm delay must be non-negative and fit in milliseconds." xml:space="preserve">
     <value>IPM 대기는 0 이상의 밀리초 범위로 입력</value>
@@ -4146,9 +4113,6 @@
   <data name="response timeout must be positive." xml:space="preserve">
     <value>응답 제한 시간은 0보다 크게 입력</value>
   </data>
-  <data name="retightening requires the recorded first final-tightening result." xml:space="preserve">
-    <value>추가 본체결에 필요한 이전 본체결 결과 없음</value>
-  </data>
   <data name="retract the ipm support before lowering the placement handler." xml:space="preserve">
     <value>안착 헤드 하강 전 IPM 지지대 복귀 필요</value>
   </data>
@@ -4245,12 +4209,6 @@
   <data name="teach a fov and roi for {0} data matrix." xml:space="preserve">
     <value>{0} 데이터 매트릭스 FOV·ROI 등록 필요</value>
   </data>
-  <data name="teach shooting ipm preliminary z before moving." xml:space="preserve">
-    <value>슈팅 IPM 가체결 Z 티칭 필요</value>
-  </data>
-  <data name="teach shooting preliminary xy for {0}, bolt {1} before moving." xml:space="preserve">
-    <value>{0} 볼트 {1} 슈팅 가체결 XY 티칭 필요</value>
-  </data>
   <data name="teach the fastening position of every selected bolt before resuming fastening." xml:space="preserve">
     <value>체결 재개 전 선택한 모든 볼트의 체결 위치 티칭 필요</value>
   </data>
@@ -4277,9 +4235,6 @@
   </data>
   <data name="the placement carrier changed or lost its seated / pcb presence feedback. check the carrier before restarting." xml:space="preserve">
     <value>안착 캐리어 변경 또는 안착·PCB 감지 해제 · 캐리어 확인 후 재시작 필요</value>
-  </data>
-  <data name="the previous final-tightening z feed distance was not recorded." xml:space="preserve">
-    <value>이전 본체결 Z 이동 거리 기록 없음</value>
   </data>
   <data name="the resumed carrier still has unrecorded bolts." xml:space="preserve">
     <value>재개한 캐리어에 미기록 볼트가 남아 있음</value>
@@ -4358,9 +4313,6 @@
   </data>
   <data name="use a finite ng conveyor stop delay of 0 seconds or more." xml:space="preserve">
     <value>NG 컨베이어 정지 대기는 0초 이상의 유한한 값 입력</value>
-  </data>
-  <data name="use a finite z offset in millimetres." xml:space="preserve">
-    <value>Z 오프셋은 유한한 mm 값 입력</value>
   </data>
   <data name="use a finite z position in millimetres." xml:space="preserve">
     <value>Z 위치는 유한한 mm 값 입력</value>
@@ -4572,4 +4524,9 @@
   <data name="reference point mean {0:0.###} mm" xml:space="preserve"><value>기준점 평균 {0:0.###} mm</value></data>
   <data name="record xy and photo" xml:space="preserve"><value>XY·사진 등록</value></data>
   <data name="fiducials 1 → 2 → corrected xy (taught x {0:f3}  y {1:f3})" xml:space="preserve"><value>피듀셜 1 → 2 → 보정 위치 (티칭 X {0:F3}  Y {1:F3})</value></data>
+  <data name="ipm (pickup head)" xml:space="preserve"><value>IPM (픽업 헤드)</value></data>
+  <data name="pcb (shooting head)" xml:space="preserve"><value>PCB (슈팅 헤드)</value></data>
+  <data name="{0} · final tightening xy" xml:space="preserve"><value>{0} · 본체결 XY</value></data>
+  <data name="stop shooting / release vacuum on both heads" xml:space="preserve"><value>슈팅 정지 · 양쪽 헤드 흡착 해제</value></data>
+  <data name="move to final tightening start" xml:space="preserve"><value>본체결 시작점으로 이동</value></data>
 </root>

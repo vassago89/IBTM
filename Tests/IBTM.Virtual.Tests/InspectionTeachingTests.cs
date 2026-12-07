@@ -564,7 +564,6 @@ public sealed class InspectionTeachingTests
         bolt.Y = 444;
         bolt.FasteningX = 123;
         bolt.FasteningY = 234;
-        bolt.FasteningZOffset = -0.75;
         bolt.Head = FasteningHead.Pickup;
         recipes.Current.Pcb.FasteningOrder.Add(bolt.Id);
         bolt.LightLevel = 87;
@@ -581,7 +580,6 @@ public sealed class InspectionTeachingTests
         {
             Assert.Equal((333d, 444d), (recipe.Pcb.BoltPoints[0].X, recipe.Pcb.BoltPoints[0].Y));
             Assert.Equal((123d, 234d), (recipe.Pcb.BoltPoints[0].FasteningX, recipe.Pcb.BoltPoints[0].FasteningY));
-            Assert.Equal(-0.75, recipe.Pcb.BoltPoints[0].FasteningZOffset);
             Assert.Equal(FasteningHead.Pickup, recipe.Pcb.BoltPoints[0].Head);
             Assert.Equal(new[] { bolt.Id }, recipe.Pcb.FasteningOrder);
             Assert.Null(recipe.CarrierImages[1].Center);

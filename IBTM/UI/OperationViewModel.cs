@@ -26,6 +26,8 @@ namespace IBTM.UI;
 
 public sealed record DoorSensorDisplay(string Name, IoInputStatus Input);
 
+public sealed record StartBlockNotice(string Text, StartArea? Area = null, Guid? BoltId = null);
+
 public sealed record RecentFasteningView(string BoltName, HeatSinkSlot HeatSink, FasteningHead Head, BoltResult Result);
 
 public sealed record PlacementResumeRow(
@@ -40,11 +42,10 @@ public sealed record FasteningResumeRow(
 
     public string Status => Result is null ? "Not recorded"
         : Result.Source == BoltResultSource.Interrupted ? "Fastening interrupted"
-        : !Result.IsComplete ? Result.Stage == BoltFasteningStage.FinalBeforeRetightening
-            ? "Retightening pending" : "Final tightening pending"
+        : !Result.IsComplete ? "Final tightening pending"
         : Result.Source == BoltResultSource.DryRun ? "Dry run · NG"
         : Result.Stage == BoltFasteningStage.Preliminary ? "Pre-tightening NG"
-        : !Result.Success ? "NG" : "OK";
+        : Result.IsNg ? "NG" : "OK";
 }
 
 public partial class OperationViewModel : ObservableObject
@@ -99,8 +100,8 @@ public partial class OperationViewModel : ObservableObject
         HomeCommand = new AsyncRelayCommand(machine.HomeAsync);
         LoadOlderPcbsCommand = new AsyncRelayCommand(LoadOlderPcbsAsync);
         PcbRecords = new();
-        FasteningResumeBolts = new();
-        PlacementResumeTargets = new();
+        FasteningResumeBolts = [];
+        PlacementResumeTargets = [];
         _pcbHistoryLimit = MachineStore.PcbHistoryPageSize;
         _store = store;
         _windows = windows;
@@ -246,7 +247,7 @@ public partial class OperationViewModel : ObservableObject
         _ => Inspection.Motion,
     };
 
-    public StartCheckState StartMaterialState => Machine.StartChecks[SelectedStartArea];
+    public StartCheckState StartMaterialState => Machine.GetStartCheck(SelectedStartArea);
 
     [ObservableProperty]
     public partial BitmapSource? InspectionImage { get; private set; }
@@ -484,13 +485,16 @@ public partial class OperationViewModel : ObservableObject
             PcbDetails.ShutdownAsync());
     }
 
-    public ObservableCollection<FasteningResumeRow> FasteningResumeBolts { get; }
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(RemainingFasteningCount))]
+    public partial IReadOnlyList<FasteningResumeRow> FasteningResumeBolts { get; private set; }
 
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(ChangeBoltWorkCommand))]
     public partial FasteningResumeRow? SelectedFasteningResumeBolt { get; set; }
 
-    public ObservableCollection<PlacementResumeRow> PlacementResumeTargets { get; }
+    [ObservableProperty]
+    public partial IReadOnlyList<PlacementResumeRow> PlacementResumeTargets { get; private set; }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsStartReviewAllowed), nameof(StartBlockMessages))]
@@ -507,15 +511,19 @@ public partial class OperationViewModel : ObservableObject
     private void RefreshPlacementResume()
     {
         IsPlacementResumeConfirmed = false;
-        _reviewedPlacementJob = Placement.Station.CurrentJob;
-        PlacementResumeTargets.Clear();
-        foreach (var target in Enum.GetValues<HeatSinkSlot>()
-            .Where(target => State.Available && Placement.Station.IsHeatSinkPresent(target)))
-            PlacementResumeTargets.Add(new(target,
+        var job = Placement.Station.CurrentJob;
+        var targets = Enum.GetValues<HeatSinkSlot>()
+            .Where(target => State.Available && Placement.Station.IsHeatSinkPresent(target))
+            .Select(target => new PlacementResumeRow(target,
                 Placement.Station.Assemblies.Any(assembly => assembly.HeatSink == target && assembly.IsPlacementCompleted),
-                CompletePlacementCommand));
+                CompletePlacementCommand)).ToArray();
+        if (job != _reviewedPlacementJob || !PlacementResumeTargets.SequenceEqual(targets))
+        {
+            _reviewedPlacementJob = job;
+            PlacementResumeTargets = targets;
+        }
         OnPropertyChanged(nameof(IsPlacementResumeAvailable));
-        OnPropertyChanged(nameof(IsStartReviewAllowed));
+        NotifyStartReviewChanged();
     }
 
     [ObservableProperty]
@@ -533,28 +541,27 @@ public partial class OperationViewModel : ObservableObject
     {
         // Every explicit check requires a new operator confirmation; sensor edges cannot grant it.
         IsFasteningResumeConfirmed = false;
-        _reviewedFasteningJob = Fastening.Station.CurrentJob;
+        var job = Fastening.Station.CurrentJob;
         var selectedId = advanceAfterBoltId ?? SelectedFasteningResumeBolt?.BoltId;
-        FasteningResumeBolts.Clear();
         var bolts = Recipes.Current.Pcb.GetFasteningPoints(_fasteningSettings.FirstFasteningHead)
             .Where(bolt => State.Available && Fastening.Station.IsHeatSinkPresent(bolt.HeatSink)).ToArray();
         var markerPositions = new Dictionary<Guid, Point>();
         foreach (var pocket in bolts.GroupBy(bolt => bolt.HeatSink))
         {
             // Use one head's XY for the whole pocket so its offsets cancel.
+            var pickup = new Dictionary<Guid, Point>();
             var shooting = new Dictionary<Guid, Point>();
             var inspection = new Dictionary<Guid, Point>();
             foreach (var bolt in pocket)
             {
-                if (bolt.Head == FasteningHead.Pickup && bolt.PreliminaryFasteningPosition is { } xy
-                    && double.IsFinite(xy.X) && double.IsFinite(xy.Y))
-                    shooting[bolt.Id] = new(xy.X, xy.Y);
+                if (bolt.Head == FasteningHead.Pickup && bolt.IsFasteningPositionDefined)
+                    pickup[bolt.Id] = new(bolt.FasteningX!.Value, bolt.FasteningY!.Value);
                 else if (bolt.Head == FasteningHead.Shooting && bolt.IsFasteningPositionDefined)
                     shooting[bolt.Id] = new(bolt.FasteningX!.Value, bolt.FasteningY!.Value);
                 if (bolt.InspectionPosition is { } camera)
                     inspection[bolt.Id] = new(camera.X, camera.Y);
             }
-            var points = shooting.Count >= inspection.Count ? shooting : inspection;
+            var points = new[] { inspection, pickup, shooting }.MaxBy(group => group.Count)!;
             if (points.Count == 0)
                 continue;
             var bounds = Rect.Empty;
@@ -573,25 +580,31 @@ public partial class OperationViewModel : ObservableObject
                     left + plotWidth / 2 + (point.X - center.X) * scale,
                     inset + plotHeight / 2 + (center.Y - point.Y) * scale);
         }
+        var rows = new List<FasteningResumeRow>(bolts.Length);
         foreach (var bolt in bolts)
         {
             var assembly = Fastening.Station.Assemblies.FirstOrDefault(item => item.HeatSink == bolt.HeatSink);
             var result = assembly?.ShootingBoltResults.GetValueOrDefault(bolt.Id)
                 ?? assembly?.PickupBoltResults.GetValueOrDefault(bolt.Id);
-            FasteningResumeBolts.Add(new(bolt.Id, Recipes.Current.Pcb.GetBoltName(bolt.Id), bolt.HeatSink, bolt.Head, result)
+            rows.Add(new(bolt.Id, Recipes.Current.Pcb.GetBoltName(bolt.Id), bolt.HeatSink, bolt.Head, result)
             {
-                Order = FasteningResumeBolts.Count + 1,
+                Order = rows.Count + 1,
                 MarkerPosition = markerPositions.TryGetValue(bolt.Id, out var position) ? position : null,
                 HeatSinkPresence = Signals.Inputs.GetValueOrDefault(bolt.HeatSink == HeatSinkSlot.HeatSink1
                     ? InputIo.BoltFasteningHeatSink1Present : InputIo.BoltFasteningHeatSink2Present),
             });
         }
+        if (job != _reviewedFasteningJob || !FasteningResumeBolts.SequenceEqual(rows))
+        {
+            SelectedFasteningResumeBolt = null;
+            _reviewedFasteningJob = job;
+            FasteningResumeBolts = rows;
+        }
         var selected = FasteningResumeBolts.FirstOrDefault(row => row.BoltId == selectedId);
         if (advanceAfterBoltId.HasValue && selected is not null)
         {
-            var index = FasteningResumeBolts.IndexOf(selected);
             var heatSink = selected.HeatSink;
-            var following = FasteningResumeBolts.Skip(index + 1).Concat(FasteningResumeBolts.Take(index));
+            var following = FasteningResumeBolts.Skip(selected.Order).Concat(FasteningResumeBolts.Take(selected.Order - 1));
             selected = following.FirstOrDefault(row => row.HeatSink == heatSink && row.Result is not { IsComplete: true })
                 ?? FasteningResumeBolts.FirstOrDefault(row => row.HeatSink != heatSink && row.Result is not { IsComplete: true })
                 ?? selected;
@@ -600,9 +613,8 @@ public partial class OperationViewModel : ObservableObject
             ?? FasteningResumeBolts.FirstOrDefault(row => row.Result?.Source == BoltResultSource.Interrupted)
             ?? FasteningResumeBolts.FirstOrDefault(row => row.Result is not { IsComplete: true })
             ?? FasteningResumeBolts.FirstOrDefault();
-        OnPropertyChanged(nameof(RemainingFasteningCount));
         OnPropertyChanged(nameof(IsFasteningResumeAvailable));
-        OnPropertyChanged(nameof(IsStartReviewAllowed));
+        NotifyStartReviewChanged();
     }
 
     public IAsyncRelayCommand ClearCountsCommand { get; }
@@ -656,10 +668,7 @@ public partial class OperationViewModel : ObservableObject
         }
         finally
         {
-            if (!IsPlacementResumeConfirmed)
-                RefreshPlacementResume();
-            if (!IsFasteningResumeConfirmed)
-                RefreshFasteningResume();
+            RefreshUnconfirmedWork();
         }
     }
 
@@ -684,18 +693,27 @@ public partial class OperationViewModel : ObservableObject
         }
         finally
         {
-            if (!IsPlacementResumeConfirmed)
-                RefreshPlacementResume();
-            if (!IsFasteningResumeConfirmed)
-                RefreshFasteningResume();
+            RefreshUnconfirmedWork(area);
             OnPropertyChanged(nameof(StartStation));
         }
+    }
+
+    private void RefreshUnconfirmedWork(StartArea? area = null)
+    {
+        if (!IsPlacementResumeConfirmed && area is null or StartArea.Placement or StartArea.Station1)
+            RefreshPlacementResume();
+        if (!IsFasteningResumeConfirmed && area is null or StartArea.PickupHead or StartArea.ShootingHead or StartArea.Station2)
+            RefreshFasteningResume();
     }
 
     private void SelectStartArea(StartArea area)
     {
         SelectedStartArea = area;
         StartActionMessage = null;
+        if (area == StartArea.Station1 && !IsPlacementResumeAvailable)
+            RefreshPlacementResume();
+        else if (area == StartArea.Station2 && !IsFasteningResumeAvailable)
+            RefreshFasteningResume();
     }
 
     private async Task ChangeCarrierWorkAsync(CarrierWorkAction action, CancellationToken cancellationToken)
@@ -759,7 +777,7 @@ public partial class OperationViewModel : ObservableObject
 
     private async Task ChangeBoltWorkAsync(BoltWorkAction action, CancellationToken cancellationToken)
     {
-        if (SelectedFasteningResumeBolt is not { } row || !FasteningResumeBolts.Contains(row)
+        if (SelectedFasteningResumeBolt is not { } row || !FasteningResumeBolts.Any(bolt => ReferenceEquals(bolt, row))
             || _reviewedFasteningJob is not { } job)
             return;
         StartActionMessage = null;
@@ -776,43 +794,138 @@ public partial class OperationViewModel : ObservableObject
         }
     }
 
-    public bool IsStartReviewAllowed => Machine.IsStartAllowed
-        && Machine.GetStartMaterialBlock(
-            IsFasteningResumeConfirmed && IsFasteningResumeAvailable ? _reviewedFasteningJob : null,
-            IsPlacementResumeConfirmed && IsPlacementResumeAvailable ? _reviewedPlacementJob : null)
-                == StartBlockReason.None;
+    private BackupPlateStation.Job? ConfirmedPlacementJob =>
+        IsPlacementResumeConfirmed && IsPlacementResumeAvailable ? _reviewedPlacementJob : null;
 
-    public IReadOnlyList<string> StartBlockMessages
+    private BackupPlateStation.Job? ConfirmedFasteningJob =>
+        IsFasteningResumeConfirmed && IsFasteningResumeAvailable ? _reviewedFasteningJob : null;
+
+    public bool IsStartReviewAllowed => Machine.IsStartAllowed
+        && Machine.GetStartMaterialBlock(ConfirmedFasteningJob, ConfirmedPlacementJob) == StartBlockReason.None;
+
+    public IReadOnlyList<StartBlockNotice> StartBlockMessages
     {
         get
         {
-            var messages = Machine.GetStartBlocks(State.FeedbackReadiness)
-                .Select(reason => reason == StartBlockReason.DoorOpen && State.Alarm != MachineAlarm.DoorOpen
-                    ? UiText.Get("Close doors before starting.") : UiText.Get(reason)).ToList();
+            var messages = new List<StartBlockNotice>();
+            var reasons = Machine.GetStartBlocks(State.FeedbackReadiness).OrderBy(reason => reason switch
+            {
+                StartBlockReason.IoUnavailable => 0,
+                StartBlockReason.EmergencyStop when !State.EmergencyStopReleased => 0,
+                StartBlockReason.DoorOpen when !State.DoorClosed => 0,
+                StartBlockReason.AirPressure when !State.AirPressureOk => 0,
+                StartBlockReason.ServoOff when !State.ServoMainContactorOn => 1,
+                _ => 2,
+            });
+            foreach (var reason in reasons)
+            {
+                if (reason == StartBlockReason.HomeRequired && Machine.HomeBlock == HomeBlockReason.PlacementHoldingPcb)
+                {
+                    messages.Add(new(UiText.Get("Placement: remove the PCB before homing"), StartArea.Placement));
+                    continue;
+                }
+                var action = reason switch
+                {
+                    StartBlockReason.Alarm => AlarmAction ?? UiText.Get(reason),
+                    StartBlockReason.IoUnavailable when State.Alarm == MachineAlarm.IoCommunication
+                        => UiText.Get("Restore I/O communication, then press RESET."),
+                    StartBlockReason.IoUnavailable => UiText.Get("Check I/O communication"),
+                    StartBlockReason.EmergencyStop when State.Available && State.EmergencyStopReleased => UiText.Get("E-stop released. Press RESET."),
+                    StartBlockReason.EmergencyStop when State.Alarm != MachineAlarm.EmergencyStop => UiText.Get("Release the emergency stop when safe"),
+                    StartBlockReason.DoorOpen when State.Available && State.DoorClosed => UiText.Get("Doors closed. Press RESET."),
+                    StartBlockReason.DoorOpen when State.Alarm != MachineAlarm.DoorOpen => UiText.Get("Close doors"),
+                    StartBlockReason.AirPressure when State.Available && State.AirPressureOk => UiText.Get("Air pressure restored. Press RESET."),
+                    StartBlockReason.AirPressure when State.Alarm != MachineAlarm.AirPressureLow => UiText.Get("Restore air pressure"),
+                    StartBlockReason.ServoOff when !State.ServoMainContactorOn => UiText.Get("Servo main power is off. Press RESET on the machine panel."),
+                    _ => UiText.Get(reason),
+                };
+                var devices = reason switch
+                {
+                    StartBlockReason.DoorOpen when State.Available => string.Join(", ",
+                        DoorSensors.Where(door => door.Input.IsOn == false).Select(door => door.Name)),
+                    StartBlockReason.EmergencyStop when State.Available => string.Join(", ",
+                        new[] { InputIo.EmergencyStop1Pressed, InputIo.EmergencyStop2Pressed }
+                            .Where(input => Signals.Inputs[input].IsOn == true).Select(input => UiText.Get(input))),
+                    _ => "",
+                };
+                var notice = new StartBlockNotice(devices.Length == 0 ? action : $"{devices} · {action}");
+                if (!messages.Contains(notice))
+                    messages.Add(notice);
+            }
             if (State.IsRunning)
-                messages.Add(UiText.Get("Wait for the current operation to finish."));
+                messages.Add(new(UiText.Get(State.PendingStop is not null
+                    ? "Finishing current work. Wait for the machine to stop." : "Wait for the current operation to finish.")));
+            if (!State.Available)
+                return messages;
             foreach (var (area, check) in Machine.StartChecks)
             {
                 switch (check)
                 {
                     case StartCheckState.MaterialRemaining:
-                        messages.Add(UiText.Get(area == StartArea.Supply
-                            ? "Supply: PCB held outside the handoff position"
-                            : "Placement: PCB vacuum detected"));
+                        messages.Add(new(UiText.Get(area switch
+                        {
+                            StartArea.Supply => "Supply: support the PCB and release the fixer and gripper",
+                            StartArea.PickupHead => "S2: hold the bolt and switch off the pickup head vacuum pump",
+                            _ => "Placement: support the PCB and release vacuum",
+                        }), area));
                         break;
                     case StartCheckState.NgGripperCheckRequired:
-                        messages.Add(UiText.Get("S3: support the carrier and check the NG gripper"));
+                        messages.Add(new(UiText.Get("S3: support the carrier and open the gripper"), area));
                         break;
                     case StartCheckState.UnfinishedCarrier when area == StartArea.Station1:
-                        if (!IsPlacementResumeConfirmed || !IsPlacementResumeAvailable)
-                            messages.Add(UiText.Get("S1: review PCB placement and confirm resume"));
+                        if (ConfirmedPlacementJob is not null)
+                            break;
+                        var placement = Placement.Station;
+                        var placementAction = placement.BackupPlate switch
+                        {
+                            _ when !placement.Assemblies.Any(assembly => assembly.IsPlacementCompleted)
+                                => "S1: record placed PCBs or rework all if none are placed",
+                            StationCylinderState.Down => "S1: raise the backup to resume placement",
+                            StationCylinderState.Between => "S1: check the backup position before resuming",
+                            _ when !IsPlacementResumeAvailable => "S1: check detected heat sinks against the placement record",
+                            _ => "S1: check placed PCBs and select Resume placement",
+                        };
+                        messages.Add(new(UiText.Get(placementAction), area));
                         break;
                     case StartCheckState.UnfinishedCarrier when area == StartArea.Station2:
-                        if (Fastening.Station.Assemblies.Any(assembly => assembly.PickupBoltResults.Values
-                            .Concat(assembly.ShootingBoltResults.Values).Any(result => result.Source == BoltResultSource.Interrupted)))
-                            messages.Add(UiText.Get("S2: remove interrupted bolts and confirm rework"));
-                        else if (!IsFasteningResumeConfirmed || !IsFasteningResumeAvailable)
-                            messages.Add(UiText.Get("S2: review bolt work and confirm resume"));
+                        var interrupted = Fastening.Station.Assemblies.SelectMany(assembly =>
+                            assembly.InterruptedBoltIds.Select(id => (assembly.HeatSink, Id: id))).ToArray();
+                        if (interrupted.Length > 0)
+                        {
+                            var layout = Recipes.Current.Pcb;
+                            foreach (var (slot, id) in interrupted)
+                            {
+                                var heatSink = UiText.Get(slot);
+                                if (!Fastening.Station.IsHeatSinkPresent(slot))
+                                    messages.Add(new(UiText.Format($"S2 · {heatSink}: interrupted fastening. Check heat sink detection."), area));
+                                else if (layout.BoltPoints.Any(bolt => bolt.Id == id && bolt.HeatSink == slot))
+                                    messages.Add(new(UiText.Format(
+                                        $"S2 · {heatSink} · {layout.GetBoltName(id)} interrupted. Remove the bolt, then select Rework after removal."), area, id));
+                                else
+                                    messages.Add(new(UiText.Format(
+                                        $"S2 · {heatSink}: interrupted bolt missing from this recipe. Check the recipe used for fastening."), area));
+                            }
+                        }
+                        else if (ConfirmedFasteningJob is null)
+                        {
+                            var missingBolts = string.Join(", ", Enum.GetValues<HeatSinkSlot>()
+                                .Where(slot => Fastening.Station.IsHeatSinkPresent(slot)
+                                    && !Recipes.Current.Pcb.BoltPoints.Any(bolt => bolt.HeatSink == slot))
+                                .Select(slot => UiText.Get(slot)));
+                            if (missingBolts.Length > 0)
+                            {
+                                messages.Add(new(UiText.Format($"S2: no bolts registered for {missingBolts}. Check the selected recipe."), area));
+                                break;
+                            }
+                            var fasteningAction = Fastening.Station.BackupPlate switch
+                            {
+                                StationCylinderState.Down => "S2: move the backup to fastening height to resume",
+                                StationCylinderState.Between => "S2: check the backup position before resuming",
+                                _ when !IsFasteningResumeAvailable => "S2: check detected heat sinks and recipe bolts",
+                                _ => "S2: check the bolt records and select Resume fastening",
+                            };
+                            messages.Add(new(UiText.Get(fasteningAction), area));
+                        }
                         break;
                 }
             }
@@ -824,8 +937,8 @@ public partial class OperationViewModel : ObservableObject
     {
         if (!IsStartReviewAllowed)
             return;
-        var resume = IsFasteningResumeConfirmed && IsFasteningResumeAvailable ? _reviewedFasteningJob : null;
-        var resumePlacement = IsPlacementResumeConfirmed && IsPlacementResumeAvailable ? _reviewedPlacementJob : null;
+        var resume = ConfirmedFasteningJob;
+        var resumePlacement = ConfirmedPlacementJob;
         IsFasteningResumeConfirmed = false;
         IsPlacementResumeConfirmed = false;
         await Machine.StartAsync(cancellationToken, resume, resumePlacement);
@@ -1016,16 +1129,12 @@ public partial class OperationViewModel : ObservableObject
 
     private void OnMachineStateChanged(object? sender, PropertyChangedEventArgs e)
     {
-        OnPropertyChanged(nameof(StartBlockMessages));
+        if (e.PropertyName is nameof(MachineState.EmergencyStopReleased) or nameof(MachineState.DoorClosed)
+            or nameof(MachineState.AirPressureOk) or nameof(MachineState.ServoMainContactorOn))
+            OnPropertyChanged(nameof(StartBlockMessages));
         if (e.PropertyName is null or nameof(MachineState.SetupEnabled) or nameof(MachineState.FeedbackReadiness))
             foreach (var row in StartOutputs)
                 row.Refresh();
-        if (e.PropertyName is nameof(MachineState.IsRunning) or nameof(MachineState.Available))
-        {
-            OnPropertyChanged(nameof(IsFasteningResumeAvailable));
-            OnPropertyChanged(nameof(IsPlacementResumeAvailable));
-            OnPropertyChanged(nameof(IsStartReviewAllowed));
-        }
         if (e.PropertyName is null or nameof(MachineState.Available) or nameof(MachineState.SafetyReady)
             or nameof(MachineState.Alarm) or nameof(MachineState.FeedbackReadiness) or nameof(MachineState.IsHoming)
             or nameof(MachineState.ServoPowerOn) or nameof(MachineState.IsRunning) or nameof(MachineState.PendingStop))
@@ -1073,10 +1182,15 @@ public partial class OperationViewModel : ObservableObject
         {
             OnPropertyChanged(nameof(StartBlocked));
             OnPropertyChanged(nameof(StartBlock));
-            OnPropertyChanged(nameof(IsStartReviewAllowed));
             OnPropertyChanged(nameof(StartMaterialState));
-            OnPropertyChanged(nameof(StartBlockMessages));
+            NotifyStartReviewChanged();
         }
+    }
+
+    private void NotifyStartReviewChanged()
+    {
+        OnPropertyChanged(nameof(IsStartReviewAllowed));
+        OnPropertyChanged(nameof(StartBlockMessages));
     }
 
     private void OnConveyorOutputChanged(object? sender, PropertyChangedEventArgs e)
@@ -1113,10 +1227,13 @@ public partial class OperationViewModel : ObservableObject
     // Devices expose Changed events; notifying their property also refreshes nested XAML bindings.
     private void OnPcbSupplyChanged()
     {
-        OnPropertyChanged(nameof(StartBlockMessages));
+        NotifyStartReviewChanged();
         if (SelectedStartArea == StartArea.Supply)
+        {
+            OnPropertyChanged(nameof(StartMaterialState));
             foreach (var row in StartOutputs)
                 row.Refresh();
+        }
         if (!_active)
             return;
 
@@ -1128,11 +1245,13 @@ public partial class OperationViewModel : ObservableObject
 
     private void OnPcbPlacementChanged()
     {
-        OnPropertyChanged(nameof(StartBlockMessages));
+        if (SelectedStartArea is StartArea.Placement or StartArea.Station1)
+            OnPropertyChanged(nameof(StartMaterialState));
         if (IsPlacementResumeConfirmed && !IsPlacementResumeAvailable)
             IsPlacementResumeConfirmed = false;
+        else
+            NotifyStartReviewChanged();
         OnPropertyChanged(nameof(IsPlacementResumeAvailable));
-        OnPropertyChanged(nameof(IsStartReviewAllowed));
         if (!_active)
             return;
 
@@ -1185,11 +1304,13 @@ public partial class OperationViewModel : ObservableObject
 
     private void OnBoltFasteningChanged()
     {
-        OnPropertyChanged(nameof(StartBlockMessages));
+        if (SelectedStartArea is StartArea.Station2 or StartArea.ShootingHead or StartArea.PickupHead)
+            OnPropertyChanged(nameof(StartMaterialState));
         if (IsFasteningResumeConfirmed && !IsFasteningResumeAvailable)
             IsFasteningResumeConfirmed = false;
+        else
+            NotifyStartReviewChanged();
         OnPropertyChanged(nameof(IsFasteningResumeAvailable));
-        OnPropertyChanged(nameof(IsStartReviewAllowed));
 
         if (!_active)
             return;
@@ -1221,7 +1342,9 @@ public partial class OperationViewModel : ObservableObject
             InspectionImage = null;
             InspectionImageCaption = null;
         }
-        OnPropertyChanged(nameof(StartBlockMessages));
+        NotifyStartReviewChanged();
+        if (SelectedStartArea == StartArea.Station3)
+            OnPropertyChanged(nameof(StartMaterialState));
         if (!_active)
             return;
 
@@ -1423,10 +1546,11 @@ public partial class OperationViewModel : ObservableObject
     {
         get
         {
-            return Machine.StartBlock == StartBlockReason.HomeRequired
-                && Machine.HomeBlock != HomeBlockReason.None
-                ? Machine.HomeBlock
-                : Machine.StartBlock;
+            var block = Machine.StartBlock;
+            if (block != StartBlockReason.HomeRequired)
+                return block;
+            var home = Machine.HomeBlock;
+            return home == HomeBlockReason.None ? block : home;
         }
     }
 

@@ -284,9 +284,9 @@
                 </Grid>
             </Grid>
         </Grid>
-        <Button Content="{ui:Text 'Home Selected Unit'}" Command="{Binding HomeCommand}" IsEnabled="{Binding IsHomeAllowed}" Margin="0,8,0,0"/>
+        <Button Content="{ui:Text 'Home Selected Unit'}" Command="{Binding HomeCommand}" Margin="0,8,0,0"/>
         <Button Content="{Binding MoveToHorizontalZLabel}"
-            Command="{Binding MoveToHorizontalZCommand}" IsEnabled="{Binding IsMoveToHorizontalZAllowed}" Margin="0,6,0,0">
+            Command="{Binding MoveToHorizontalZCommand}" Margin="0,6,0,0">
             <Button.Style>
                 <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
                     <Setter Property="Visibility" Value="{Binding Motion.Feedback.HasZ, Converter={StaticResource BoolToVis}}"/>
