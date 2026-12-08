@@ -345,13 +345,16 @@
                                         <TextBox Grid.Row="3" Grid.Column="2" Margin="0,0,0,4"
                                                  Text="{Binding Settings.BoltFastening.ShootingPcbStartDelayMilliseconds, BindingGroupName=SettingsInputs, Converter={StaticResource MillisecondsToSecondsConverter}, UpdateSourceTrigger=LostFocus, ValidatesOnExceptions=True}"/>
                                     </Grid>
+                                    <CheckBox x:Name="PickupPreliminaryStartAfterHeadDownInput" Content="{ui:Text 'Start IPM pre-tightening after head down'}"
+                                        IsChecked="{Binding Settings.BoltFastening.PickupPreliminaryStartAfterHeadDown, UpdateSourceTrigger=PropertyChanged}"
+                                        IsEnabled="{Binding IsSettingsEditAllowed}"/>
                                 </StackPanel>
                             </Border>
                             <Border Style="{StaticResource SettingCard}">
                                 <StackPanel>
                                     <TextBlock Text="{ui:Text 'Fastening Z feed'}" Style="{StaticResource SettingSectionTitle}"/>
-                                    <CheckBox Content="{ui:Text 'Stop Z feed when fastening completes'}"
-                                        IsChecked="{Binding Settings.BoltFastening.StopZFeedOnCompletion}"
+                                    <CheckBox x:Name="StopZFeedOnCompletionInput" Content="{ui:Text 'Stop Z feed when fastening completes'}"
+                                        IsChecked="{Binding Settings.BoltFastening.StopZFeedOnCompletion, UpdateSourceTrigger=PropertyChanged}"
                                         IsEnabled="{Binding IsSettingsEditAllowed}" Margin="0,0,0,12"/>
                                     <Grid Margin="0,0,0,8" MinHeight="34">
                                         <Grid.ColumnDefinitions>

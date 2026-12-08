@@ -37,6 +37,7 @@ public sealed class BoltFasteningTests
         {
             MonitorTorqueCurves = false,
             StopZFeedOnCompletion = !earlyCompletion,
+            PickupPreliminaryStartAfterHeadDown = true,
             ShootingArrivalDelaySeconds = withoutFeed ? 0.3 : 0,
             DryRunMilliseconds = 30,
             SafeZ = 3,
@@ -306,11 +307,13 @@ public sealed class BoltFasteningTests
     [InlineData(false, true)]
     [InlineData(true, true)]
     [InlineData(true, false)]
-    public async Task PickupPreliminaryThenFinalFeedsEachBolt(bool earlyTorque, bool stopFeedOnCompletion)
+    [InlineData(false, true, true)]
+    public async Task PickupPreliminaryThenFinalFeedsEachBolt(bool earlyTorque, bool stopFeedOnCompletion, bool startAfterHeadDown = false)
     {
         var settings = new BoltFasteningSettings
         {
             PickupPreliminaryZ = 14.5,
+            PickupPreliminaryStartAfterHeadDown = startAfterHeadDown,
             FirstFasteningHead = FasteningHead.Pickup,
             PickupPreliminaryPreset = 3,
             PickupFinalPreset = 2,
@@ -402,7 +405,7 @@ public sealed class BoltFasteningTests
             {
                 descentCount++;
                 var preliminary = station.ActiveStage == BoltFasteningStage.Preliminary;
-                Assert.Equal(preliminary, io.GetOutput(OutputIo.PickupBoltStart));
+                Assert.Equal(preliminary && !startAfterHeadDown, io.GetOutput(OutputIo.PickupBoltStart));
                 if (preliminary)
                 {
                     Assert.Equal(settings.PickupPreliminaryZ, motion.Position.Z);
@@ -417,13 +420,14 @@ public sealed class BoltFasteningTests
                     return;
                 var bolt = station.ActiveBolt!;
                 var preliminary = station.ActiveStage == BoltFasteningStage.Preliminary;
-                Assert.Equal(preliminary ? StationCylinderState.Up : StationCylinderState.Down, station.PickupHeadPosition);
+                var startingBeforeDescent = preliminary && !startAfterHeadDown;
+                Assert.Equal(startingBeforeDescent ? StationCylinderState.Up : StationCylinderState.Down, station.PickupHeadPosition);
                 Assert.Equal(StationCylinderState.Down, station.PickupTablePosition);
                 starts.Add(Array.IndexOf(bolts, bolt) + 1);
                 Assert.Equal((bolt.FasteningX!.Value, bolt.FasteningY!.Value), (motion.Position.X, motion.Position.Y));
                 pickupBus.SuppressCompletion = true;
                 var position = settings.GetBoltPosition(bolt, preliminary);
-                Assert.Equal((position.X, position.Y, preliminary ? settings.SafeZ : position.Z), motion.Position);
+                Assert.Equal((position.X, position.Y, startingBeforeDescent ? settings.SafeZ : position.Z), motion.Position);
             }
         };
         motion.MovingChanged += moving =>
@@ -1240,6 +1244,7 @@ public sealed class BoltFasteningTests
         Assert.Equal(1_000, settings.TorqueCurveTimeoutMilliseconds);
         Assert.Equal(3_000, settings.TorqueCurveStopTimeoutMilliseconds);
         Assert.Equal(0, settings.PickupPreliminaryStartDelayMilliseconds);
+        Assert.False(settings.PickupPreliminaryStartAfterHeadDown);
         Assert.Equal(0, settings.PickupFinalStartDelayMilliseconds);
         Assert.Equal(0, settings.ShootingPcbStartDelayMilliseconds);
         Assert.Throws<ArgumentOutOfRangeException>(() => settings.PickupPreliminaryStartDelayMilliseconds = -1);
@@ -1257,6 +1262,7 @@ public sealed class BoltFasteningTests
         settings.TorqueCurveTimeoutMilliseconds = 2_000;
         settings.TorqueCurveStopTimeoutMilliseconds = 5_000;
         settings.PickupPreliminaryStartDelayMilliseconds = 125;
+        settings.PickupPreliminaryStartAfterHeadDown = true;
         settings.PickupFinalStartDelayMilliseconds = 250;
         settings.ShootingPcbStartDelayMilliseconds = 375;
         var store = OpenMachineStore();
@@ -1271,6 +1277,7 @@ public sealed class BoltFasteningTests
         Assert.Equal(2_000, loaded.TorqueCurveTimeoutMilliseconds);
         Assert.Equal(5_000, loaded.TorqueCurveStopTimeoutMilliseconds);
         Assert.Equal(125, loaded.PickupPreliminaryStartDelayMilliseconds);
+        Assert.True(loaded.PickupPreliminaryStartAfterHeadDown);
         Assert.Equal(250, loaded.PickupFinalStartDelayMilliseconds);
         Assert.Equal(375, loaded.ShootingPcbStartDelayMilliseconds);
         settings.FirstFasteningHead = FasteningHead.Shooting;
@@ -3225,11 +3232,13 @@ public sealed class BoltFasteningTests
     [InlineData(FasteningHead.Shooting, false, true)]
     [InlineData(FasteningHead.Pickup, true, false)]
     [InlineData(FasteningHead.Pickup, true, true)]
-    public async Task HeadDownMustCompleteBeforeRun(FasteningHead boltHead, bool final, bool cancel)
+    [InlineData(FasteningHead.Pickup, false, false, true)]
+    public async Task HeadDownMustCompleteBeforeRun(FasteningHead boltHead, bool final, bool cancel, bool pickupFeeding = false)
     {
         var settings = new BoltFasteningSettings
         {
             PickupPreliminaryZ = 12,
+            PickupPreliminaryStartAfterHeadDown = pickupFeeding,
             PickupPosition = new(),
             FirstFasteningHead = FasteningHead.Pickup,
             ShootingHead = new() { FasteningZ = 12 },
@@ -3249,7 +3258,8 @@ public sealed class BoltFasteningTests
         {
             Head = boltHead, FasteningX = 10, FasteningY = 10,
         };
-        var units = new UnitSettings { PickupBoltFeeder = false, ShootingBoltFeeder = false };
+        var units = new UnitSettings { PickupBoltFeeder = pickupFeeding, ShootingBoltFeeder = false };
+        io.SetInput(InputIo.PickupHeadVacuumDetected, pickupFeeding);
         var work = VirtualTestSupport.CreateFasteningBackup(io);
         var station = new BoltFasteningStation(shooting, pickup, io, motion, new(motion), settings, work,
             new RecipeManager(OpenMachineStore(), new()) { Current = { Pcb = new() { BoltPoints = [bolt] } } },

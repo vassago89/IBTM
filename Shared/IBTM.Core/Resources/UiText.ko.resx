@@ -3406,6 +3406,7 @@
   </data>
   <data name="start delay (s)" xml:space="preserve"><value>시작 대기 (s)</value></data>
   <data name="pickup ipm preliminary" xml:space="preserve"><value>픽업 · IPM 가체결</value></data>
+  <data name="start ipm pre-tightening after head down" xml:space="preserve"><value>IPM 가체결 시 헤드 하강 후 시작</value></data>
   <data name="pickup ipm final" xml:space="preserve"><value>픽업 · IPM 본체결</value></data>
   <data name="shooting pcb final" xml:space="preserve"><value>슈팅 · PCB 본체결</value></data>
   <data name="status poll interval (s)" xml:space="preserve"><value>상태 조회 주기 (s)</value></data>

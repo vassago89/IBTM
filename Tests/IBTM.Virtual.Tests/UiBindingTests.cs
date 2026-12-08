@@ -607,6 +607,27 @@ public sealed class UiBindingTests
             Assert.False(Validation.GetHasError(settingsView));
             Assert.True(save.IsEnabled);
             Assert.Equal(0.0125, settingsModel.Settings.InspectionGantry.CameraResolution);
+
+            foreach (var startAfterHeadDown in new[] { true, false })
+            {
+                var tabs = ((Grid)settingsView.Content).Children.OfType<TabControl>().Single();
+                tabs.SelectedItem = tabs.Items.Cast<TabItem>().Single(tab => Equals(tab.Header, UiText.Get("Fastening")));
+                await Dispatcher.Yield(DispatcherPriority.DataBind);
+                var start = (CheckBox)settingsView.FindName("PickupPreliminaryStartAfterHeadDownInput");
+                var stopZ = (CheckBox)settingsView.FindName("StopZFeedOnCompletionInput");
+                Assert.Equal(!startAfterHeadDown, start.IsChecked);
+                Assert.Equal(startAfterHeadDown, stopZ.IsChecked);
+                start.SetCurrentValue(CheckBox.IsCheckedProperty, startAfterHeadDown);
+                stopZ.SetCurrentValue(CheckBox.IsCheckedProperty, !startAfterHeadDown);
+                var saveButton = (Button)settingsView.FindName("SaveSettingsButton");
+                Assert.True(saveButton.IsEnabled);
+                await ((IAsyncRelayCommand)saveButton.Command).ExecuteAsync(null);
+                var saved = services.GetRequiredService<MachineStore>().LoadSettings().Get<BoltFasteningSettings>();
+                Assert.Equal(startAfterHeadDown, saved.PickupPreliminaryStartAfterHeadDown);
+                Assert.Equal(!startAfterHeadDown, saved.StopZFeedOnCompletion);
+                settingsView = new SettingsView { DataContext = settingsModel };
+                settingsWindow.Content = settingsView;
+            }
         }
         finally
         {

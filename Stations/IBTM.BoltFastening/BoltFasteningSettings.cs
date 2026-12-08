@@ -86,6 +86,8 @@ public sealed class BoltFasteningSettings : Setting
         }
     } = 1;
 
+    public bool PickupPreliminaryStartAfterHeadDown { get; set; }
+
     [JsonPropertyName("ShootingIpmStartDelayMilliseconds")]
     public int PickupPreliminaryStartDelayMilliseconds
     {

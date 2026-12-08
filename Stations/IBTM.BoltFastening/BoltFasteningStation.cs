@@ -553,6 +553,7 @@ public sealed class BoltFasteningStation : AutoUnit
                     _log?.LogInformation("Bolt timing {Job}/{Bolt}: begin, PCB={Pcb}, head={Head}, safe Z={SafeZ}.",
                         job.Id, bolt.Id, bolt.HeatSink, toolHead, _settings.SafeZ);
                     var feeding = !isFinal && _units.IsBoltFeederEnabled(bolt.Head);
+                    var startBeforeDescent = feeding && !(isPreliminary && _settings.PickupPreliminaryStartAfterHeadDown);
                     var pickup = toolHead == FasteningHead.Pickup;
                     var head = toolHead == FasteningHead.Pickup ? PickupHead : ShootingHead;
                     var preset = bolt.Head == FasteningHead.Shooting ? _settings.ShootingPcbPreset
@@ -721,7 +722,8 @@ public sealed class BoltFasteningStation : AutoUnit
                             var otherHeadDownOutput = pickup ? OutputIo.ShootingHeadDown : OutputIo.PickupHeadDown;
                             void CheckFasteningFeedback()
                             {
-                                if (isPreliminary && feeding && !tighteningStarted && !Io.GetInput(InputIo.PickupHeadVacuumDetected))
+                                if (isPreliminary && feeding && !tighteningStarted
+                                    && expectedHead == StationCylinderState.Up && !Io.GetInput(InputIo.PickupHeadVacuumDetected))
                                 {
                                     feedbackError = UiText.Get("Pickup vacuum lost before IPM pre-tightening.");
                                     OperationCancellation.CancelIfNotDisposed(fastening);
@@ -778,7 +780,7 @@ public sealed class BoltFasteningStation : AutoUnit
                             void RecordControllerResult(BoltResult received)
                             {
                                 result = received;
-                                if (feeding && feedStartZ is null)
+                                if (startBeforeDescent && feedStartZ is null)
                                 {
                                     var error = UiText.Get("Fastening ended before Z descent and head down completed.");
                                     result = received with
@@ -795,7 +797,7 @@ public sealed class BoltFasteningStation : AutoUnit
                             try
                             {
                                 CheckFasteningFeedback();
-                                if (!feeding && !isFinal)
+                                if (!startBeforeDescent && !isFinal)
                                     await MoveZThenLowerHeadAsync(fastening.Token);
                                 var delayStarted = Stopwatch.GetTimestamp();
                                 var startDelayMilliseconds = bolt.Head == FasteningHead.Shooting
@@ -819,14 +821,14 @@ public sealed class BoltFasteningStation : AutoUnit
                                     dryRunMilliseconds, RecordControllerResult,
                                     torqueCompensations.TryGetValue((toolHead, preset), out var compensation) ? compensation : null,
                                     stopFeedOnCompletion: _settings.StopZFeedOnCompletion,
-                                    approachAsync: feeding ? MoveZThenLowerHeadAsync : null);
+                                    approachAsync: startBeforeDescent ? MoveZThenLowerHeadAsync : null);
                                 _log?.LogInformation("Bolt timing {Bolt}: controller START/result/STOP, elapsed={ElapsedMs:F1} ms, controller time={ControllerMs} ms.",
                                     bolt.Id, Stopwatch.GetElapsedTime(started).TotalMilliseconds, completed.Controller?.FasteningTimeMilliseconds);
                                 if (result is null)
                                     RecordControllerResult(completed);
                                 completed = result! with { RecordedAt = result!.RecordedAt ?? DateTimeOffset.Now };
                                 result = completed;
-                                if (feeding && feedStartZ is null)
+                                if (startBeforeDescent && feedStartZ is null)
                                     throw new MotionInterlockException(completed.Error!);
                                 _log?.LogInformation(
                                     "Bolt {Head}, {HeatSink}, point {Bolt}: cycle completed; success={Success}, source={Source}, error={Error}.",
@@ -915,7 +917,7 @@ public sealed class BoltFasteningStation : AutoUnit
                             result = new(false, null, BoltResultSource.Interrupted)
                             {
                                 RecordedAt = DateTimeOffset.Now,
-                                ZFeedDistance = feeding && feedStartZ is null ? 0 : null,
+                                ZFeedDistance = startBeforeDescent && feedStartZ is null ? 0 : null,
                                 Error = UiText.Get("Remove interrupted bolts and confirm rework before starting."),
                             };
                             if (feedStartZ is { } startZ)
