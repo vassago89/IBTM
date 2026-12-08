@@ -345,9 +345,23 @@
                                         <TextBox Grid.Row="3" Grid.Column="2" Margin="0,0,0,4"
                                                  Text="{Binding Settings.BoltFastening.ShootingPcbStartDelayMilliseconds, BindingGroupName=SettingsInputs, Converter={StaticResource MillisecondsToSecondsConverter}, UpdateSourceTrigger=LostFocus, ValidatesOnExceptions=True}"/>
                                     </Grid>
-                                    <CheckBox x:Name="PickupPreliminaryStartAfterHeadDownInput" Content="{ui:Text 'Start IPM pre-tightening after head down'}"
-                                        IsChecked="{Binding Settings.BoltFastening.PickupPreliminaryStartAfterHeadDown, UpdateSourceTrigger=PropertyChanged}"
+                                    <CheckBox x:Name="PickupPreliminaryKeepHeadUpInput" Content="{ui:Text 'Keep pickup head up during IPM pre-tightening'}"
+                                        IsChecked="{Binding Settings.BoltFastening.PickupPreliminaryKeepHeadUp, UpdateSourceTrigger=PropertyChanged}"
                                         IsEnabled="{Binding IsSettingsEditAllowed}"/>
+                                    <CheckBox x:Name="PickupPreliminaryStartAfterHeadDownInput"
+                                        IsChecked="{Binding Settings.BoltFastening.PickupPreliminaryStartAfterHeadDown, UpdateSourceTrigger=PropertyChanged}"
+                                        IsEnabled="{Binding IsSettingsEditAllowed}">
+                                        <CheckBox.Style>
+                                            <Style TargetType="CheckBox" BasedOn="{StaticResource {x:Type CheckBox}}">
+                                                <Setter Property="Content" Value="{ui:Text 'Start IPM pre-tightening after head down'}"/>
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsChecked, ElementName=PickupPreliminaryKeepHeadUpInput}" Value="True">
+                                                        <Setter Property="Content" Value="{ui:Text 'Start IPM pre-tightening at start Z'}"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </CheckBox.Style>
+                                    </CheckBox>
                                 </StackPanel>
                             </Border>
                             <Border Style="{StaticResource SettingCard}">

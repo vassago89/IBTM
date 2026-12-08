@@ -3407,6 +3407,8 @@
   <data name="start delay (s)" xml:space="preserve"><value>시작 대기 (s)</value></data>
   <data name="pickup ipm preliminary" xml:space="preserve"><value>픽업 · IPM 가체결</value></data>
   <data name="start ipm pre-tightening after head down" xml:space="preserve"><value>IPM 가체결 시 헤드 하강 후 시작</value></data>
+  <data name="keep pickup head up during ipm pre-tightening" xml:space="preserve"><value>IPM 가체결 시 픽업 헤드 상승 유지</value></data>
+  <data name="start ipm pre-tightening at start z" xml:space="preserve"><value>IPM 가체결 시작 Z 도착 후 체결</value></data>
   <data name="pickup ipm final" xml:space="preserve"><value>픽업 · IPM 본체결</value></data>
   <data name="shooting pcb final" xml:space="preserve"><value>슈팅 · PCB 본체결</value></data>
   <data name="status poll interval (s)" xml:space="preserve"><value>상태 조회 주기 (s)</value></data>
@@ -4513,6 +4515,7 @@
   <data name="fastening ended before z descent and head down completed." xml:space="preserve">
     <value>Z축과 헤드가 하강을 마치기 전에 체결이 종료됐습니다</value>
   </data>
+  <data name="fastening ended before reaching the start z position." xml:space="preserve"><value>시작 Z에 도착하기 전에 체결이 종료됐습니다</value></data>
   <data name="search area · binary" xml:space="preserve"><value>탐색 영역 · 이진 영상</value></data>
   <data name="readings per point" xml:space="preserve"><value>지점당 측정 횟수</value></data>
   <data name="enter 1 to 99 readings per point" xml:space="preserve"><value>지점당 측정 횟수는 1~99회</value></data>

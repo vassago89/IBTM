@@ -3409,6 +3409,8 @@ Supply: PCB 1, travel Z</value>
   <data name="start delay (s)" xml:space="preserve"><value>Start delay (s)</value></data>
   <data name="pickup ipm preliminary" xml:space="preserve"><value>Pickup · IPM pre-tightening</value></data>
   <data name="start ipm pre-tightening after head down" xml:space="preserve"><value>Start IPM pre-tightening after the head is down</value></data>
+  <data name="keep pickup head up during ipm pre-tightening" xml:space="preserve"><value>Keep pickup head up during IPM pre-tightening</value></data>
+  <data name="start ipm pre-tightening at start z" xml:space="preserve"><value>Start IPM pre-tightening at start Z</value></data>
   <data name="pickup ipm final" xml:space="preserve"><value>Pickup · IPM final tightening</value></data>
   <data name="shooting pcb final" xml:space="preserve"><value>Shooting · PCB final tightening</value></data>
   <data name="status poll interval (s)" xml:space="preserve"><value>Status poll interval (s)</value></data>
@@ -4515,6 +4517,7 @@ Supply: PCB 1, travel Z</value>
   <data name="fastening ended before z descent and head down completed." xml:space="preserve">
     <value>Fastening ended before Z descent and head down completed.</value>
   </data>
+  <data name="fastening ended before reaching the start z position." xml:space="preserve"><value>Fastening ended before reaching the start Z position.</value></data>
   <data name="search area · binary" xml:space="preserve"><value>Search area · binary</value></data>
   <data name="readings per point" xml:space="preserve"><value>Readings per point</value></data>
   <data name="enter 1 to 99 readings per point" xml:space="preserve"><value>Enter 1 to 99 readings per point</value></data>

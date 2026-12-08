@@ -614,9 +614,15 @@ public sealed class UiBindingTests
                 tabs.SelectedItem = tabs.Items.Cast<TabItem>().Single(tab => Equals(tab.Header, UiText.Get("Fastening")));
                 await Dispatcher.Yield(DispatcherPriority.DataBind);
                 var start = (CheckBox)settingsView.FindName("PickupPreliminaryStartAfterHeadDownInput");
+                var keepHeadUp = (CheckBox)settingsView.FindName("PickupPreliminaryKeepHeadUpInput");
                 var stopZ = (CheckBox)settingsView.FindName("StopZFeedOnCompletionInput");
                 Assert.Equal(!startAfterHeadDown, start.IsChecked);
+                Assert.Equal(!startAfterHeadDown, keepHeadUp.IsChecked);
                 Assert.Equal(startAfterHeadDown, stopZ.IsChecked);
+                keepHeadUp.SetCurrentValue(CheckBox.IsCheckedProperty, startAfterHeadDown);
+                await Dispatcher.Yield(DispatcherPriority.DataBind);
+                Assert.Equal(UiText.Get(startAfterHeadDown ? "Start IPM pre-tightening at start Z"
+                    : "Start IPM pre-tightening after head down"), start.Content);
                 start.SetCurrentValue(CheckBox.IsCheckedProperty, startAfterHeadDown);
                 stopZ.SetCurrentValue(CheckBox.IsCheckedProperty, !startAfterHeadDown);
                 var saveButton = (Button)settingsView.FindName("SaveSettingsButton");
@@ -624,6 +630,7 @@ public sealed class UiBindingTests
                 await ((IAsyncRelayCommand)saveButton.Command).ExecuteAsync(null);
                 var saved = services.GetRequiredService<MachineStore>().LoadSettings().Get<BoltFasteningSettings>();
                 Assert.Equal(startAfterHeadDown, saved.PickupPreliminaryStartAfterHeadDown);
+                Assert.Equal(startAfterHeadDown, saved.PickupPreliminaryKeepHeadUp);
                 Assert.Equal(!startAfterHeadDown, saved.StopZFeedOnCompletion);
                 settingsView = new SettingsView { DataContext = settingsModel };
                 settingsWindow.Content = settingsView;
