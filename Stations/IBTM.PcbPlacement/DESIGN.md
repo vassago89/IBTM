@@ -61,8 +61,9 @@ again immediately before commanding the handler Down. Both may clear during
 lowering and pressing. Handler endpoint feedback, carrier seating and the
 selected heat sink remain required. The operation uses its selected carrier and heat-sink target;
 it never guesses a heat sink from X/Y. Receipt confirms PCB detection and vacuum
-before Supply may release. IPM Down prepares receipt and pressing. Its up/down
-inputs are unused; each output command waits only `IpmDelaySeconds` (0 skips the wait).
+before Supply may release. The IPM press uses `IpmDelaySeconds` for its stroke time
+without sensor feedback. After pressing, automatic placement commands it up and
+starts handler retraction immediately.
 The rotary support still requires engaged/retracted feedback for handoff and lowering.
 
 `MovingToHandoff`, `ReceivingPcb`, `PreparingPlacement`, `PlacingPcb` and
