@@ -11,6 +11,7 @@ public sealed class NgCarrierConveyor : AutoUnit
     private readonly NgConveyorSettings _settings;
     private INgCarrierTransferFeedback? _transfer;
     private readonly UnitSettings _units;
+    private CancellationTokenSource? _runCancellation;
     private volatile Movement _movement;
     private volatile EjectionPhase _ejectionPhase;
     private int _ejectRequested;
@@ -148,6 +149,8 @@ public sealed class NgCarrierConveyor : AutoUnit
 
     public async Task RunAsync(CancellationToken cancellationToken = default)
     {
+        using var run = BeginConveyorOperation(cancellationToken);
+        cancellationToken = run.Token;
         var motor = new ConveyorRun(
             Io, OutputIo.NgConveyorRun, OutputIo.NgConveyorNormalSpeed, cancellationToken,
             OutputIo.NgCarrierEjectLamp, OutputIo.NgCarrierEjectCompleteLamp);
@@ -155,6 +158,7 @@ public sealed class NgCarrierConveyor : AutoUnit
         {
             cancellationToken.ThrowIfCancellationRequested();
             BeginRun();
+            StopMotor();
             _movement = Movement.None;
 
             while (!cancellationToken.IsCancellationRequested)
@@ -237,8 +241,7 @@ public sealed class NgCarrierConveyor : AutoUnit
                                 arrival.Cancel();
                                 await atPosition1.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
                             }
-                            Io.SetOutput(OutputIo.NgConveyorRun, false);
-                            Io.SetOutput(OutputIo.NgConveyorNormalSpeed, false);
+                            StopMotor();
                         }
                         // Keep the stopper down until the operator confirms carrier removal.
                         _ejectionPhase = EjectionPhase.WaitingForConfirmation;
@@ -303,6 +306,7 @@ public sealed class NgCarrierConveyor : AutoUnit
         }
         finally
         {
+            Interlocked.CompareExchange(ref _runCancellation, null, run);
             _movement = Movement.None;
             // An interrupted ejection still needs operator confirmation, not an
             // automatic refill on START. This records permission, not carrier position.
@@ -384,11 +388,14 @@ public sealed class NgCarrierConveyor : AutoUnit
 
     public async Task RunMotorAsync(CancellationToken cancellationToken)
     {
+        using var run = BeginConveyorOperation(cancellationToken);
+        cancellationToken = run.Token;
         using var motor = new ConveyorRun(
             Io, OutputIo.NgConveyorRun, OutputIo.NgConveyorNormalSpeed, cancellationToken,
             OutputIo.NgCarrierEjectLamp, OutputIo.NgCarrierEjectCompleteLamp);
         try
         {
+            StopMotor();
             StartConveyor(cancellationToken);
             await Task.Delay(Timeout.Infinite, cancellationToken).ConfigureAwait(false);
         }
@@ -396,13 +403,34 @@ public sealed class NgCarrierConveyor : AutoUnit
         {
             motor.Failure = exception;
         }
+        finally
+        {
+            Interlocked.CompareExchange(ref _runCancellation, null, run);
+        }
+    }
+
+    private CancellationTokenSource BeginConveyorOperation(CancellationToken cancellationToken)
+    {
+        var run = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var previous = Interlocked.Exchange(ref _runCancellation, run);
+        OperationCancellation.CancelIfNotDisposed(previous);
+        return run;
     }
 
     public void Stop()
     {
+        var run = Interlocked.Exchange(ref _runCancellation, null);
         using var motor = new ConveyorRun(
             Io, OutputIo.NgConveyorRun, OutputIo.NgConveyorNormalSpeed, CancellationToken.None,
             OutputIo.NgCarrierEjectLamp, OutputIo.NgCarrierEjectCompleteLamp);
+        try
+        {
+            OperationCancellation.CancelIfNotDisposed(run);
+        }
+        catch (Exception exception)
+        {
+            motor.Failure = exception;
+        }
     }
 
     internal async Task RunUntilAsync(
@@ -434,6 +462,12 @@ public sealed class NgCarrierConveyor : AutoUnit
             arrival.Cancel();
             await arrived.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         }
+    }
+
+    private void StopMotor()
+    {
+        Io.SetOutput(OutputIo.NgConveyorRun, false);
+        Io.SetOutput(OutputIo.NgConveyorNormalSpeed, false);
     }
 
     private void StartConveyor(CancellationToken cancellationToken)

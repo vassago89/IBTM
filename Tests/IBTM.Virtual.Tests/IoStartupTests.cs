@@ -1002,6 +1002,50 @@ public sealed class IoStartupTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task NgConveyorClearsRunAndSpeedBeforeStarting(bool manual)
+    {
+        await using var services = CreateServices();
+        var io = services.GetRequiredService<StartupIo>();
+        var conveyor = services.GetRequiredService<NgCarrierConveyor>();
+        var hardware = services.GetRequiredService<VirtualIoService>();
+        io.Initialize();
+        hardware.AutoResponseEnabled = false;
+        hardware.SetInputs((InputIo.NgShuttleUp, true), (InputIo.NgShuttleDown, false),
+            (InputIo.NgConveyorStopperUp, true), (InputIo.NgConveyorStopperDown, false),
+            (InputIo.NgConveyorPosition2Occupied, true));
+        var writes = new List<(OutputIo, bool)>();
+        io.BeforeOutputWrite = (output, on) =>
+        {
+            if (output is OutputIo.NgConveyorRun or OutputIo.NgConveyorNormalSpeed or OutputIo.NgConveyorReverse)
+                writes.Add((output, on));
+        };
+        using var stop = new CancellationTokenSource();
+        var run = manual ? conveyor.RunMotorAsync(stop.Token) : conveyor.RunAsync(stop.Token);
+        try
+        {
+            await WaitForOutputAsync(hardware, OutputIo.NgConveyorRun, true);
+            Assert.Equal(new[]
+            {
+                (OutputIo.NgConveyorRun, false),
+                (OutputIo.NgConveyorNormalSpeed, false),
+                (OutputIo.NgConveyorNormalSpeed, true),
+                (OutputIo.NgConveyorReverse, false),
+                (OutputIo.NgConveyorRun, true),
+            }, writes);
+        }
+        finally
+        {
+            stop.Cancel();
+            if (manual)
+                await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run);
+            else
+                await run;
+        }
+    }
+
+    [Theory]
     [InlineData(OutputIo.MainConveyorRun, OutputIo.MainConveyorReadyToFront2)]
     [InlineData(OutputIo.NgConveyorRun, OutputIo.NgCarrierEjectCompleteLamp)]
     public async Task ConveyorCancellationRetainsFailedStopWhenCleanupSucceeds(

@@ -599,6 +599,45 @@ public sealed class NgConveyorTests
     }
 
     [Fact]
+    public async Task StopWhileWaitingForStopperPreventsLateMotorStart()
+    {
+        var system = CreateSystem();
+        system.Io.AutoResponseEnabled = false;
+        system.Io.SetInputs((InputIo.NgConveyorPosition2Occupied, true),
+            (InputIo.NgConveyorStopperDown, true), (InputIo.NgConveyorStopperUp, false));
+        var started = false;
+        system.Io.OutputChanged += (output, on) => started |= output == OutputIo.NgConveyorRun && on;
+
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+        var run = system.Conveyor.RunAsync(stop.Token);
+        Assert.Equal(NgConveyorState.CompactingCarriers, system.Conveyor.Step);
+        Assert.True(system.Io.GetOutput(OutputIo.NgConveyorStopperUp));
+        system.Conveyor.Stop();
+        system.Io.SetInputs((InputIo.NgConveyorStopperDown, false), (InputIo.NgConveyorStopperUp, true));
+        await run.WaitAsync(TimeSpan.FromSeconds(1));
+
+        Assert.False(stop.IsCancellationRequested);
+        Assert.False(started);
+        Assert.False(system.Io.GetOutput(OutputIo.NgConveyorNormalSpeed));
+        Assert.False(system.Conveyor.IsRunning);
+    }
+
+    [Fact]
+    public async Task StopCancelsManualMotorRunWithoutCancellingCaller()
+    {
+        var system = CreateSystem();
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+        var run = system.Conveyor.RunMotorAsync(stop.Token);
+        Assert.True(system.Io.GetOutput(OutputIo.NgConveyorRun));
+
+        system.Conveyor.Stop();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run.WaitAsync(TimeSpan.FromSeconds(1)));
+        Assert.False(stop.IsCancellationRequested);
+        Assert.False(system.Io.GetOutput(OutputIo.NgConveyorRun));
+        Assert.False(system.Io.GetOutput(OutputIo.NgConveyorNormalSpeed));
+    }
+
+    [Fact]
     public async Task StopDuringMotorSetupCannotTurnRunBackOn()
     {
         var system = CreateSystem();

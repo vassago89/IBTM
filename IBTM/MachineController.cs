@@ -551,6 +551,7 @@ public sealed class MachineController : INotifyPropertyChanged
         cancellationToken.ThrowIfCancellationRequested();
         StopRunOutputs();
         _io.SetOutput(OutputIo.MainConveyorForward, true);
+        _io.SetOutput(OutputIo.NgConveyorReverse, false);
         _log?.LogInformation("Control I/O initialization and readiness check completed.");
     }
 

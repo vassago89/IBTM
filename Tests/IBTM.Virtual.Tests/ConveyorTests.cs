@@ -2335,9 +2335,11 @@ public sealed class ConveyorTests
         await using var services = MachineTestSupport.CreateDiagnosticServices();
         var machine = services.GetRequiredService<MachineController>();
         var io = services.GetRequiredService<VirtualIoService>();
+        io.SetOutput(OutputIo.NgConveyorReverse, true);
         await machine.InitializeAsync();
         try
         {
+            Assert.False(io.GetOutput(OutputIo.NgConveyorReverse));
             foreach (var (motor, speed) in new[]
             {
                 (OutputIo.MainConveyorRun, OutputIo.MainConveyorNormalSpeed),
@@ -2365,9 +2367,11 @@ public sealed class ConveyorTests
             state.SetError(MachineAlarm.MainConveyor);
             io.SetOutput(OutputIo.MainConveyorNormalSpeed, true);
             io.SetOutput(OutputIo.NgConveyorNormalSpeed, true);
+            io.SetOutput(OutputIo.NgConveyorReverse, true);
             Assert.True(machine.IsResetAllowed);
             await machine.ResetAsync();
             Assert.Equal(MachineAlarm.None, state.Alarm);
+            Assert.False(io.GetOutput(OutputIo.NgConveyorReverse));
             Assert.False(io.GetOutput(OutputIo.MainConveyorNormalSpeed));
             Assert.False(io.GetOutput(OutputIo.NgConveyorNormalSpeed));
             Assert.False(io.GetOutput(OutputIo.MainConveyorRun));
