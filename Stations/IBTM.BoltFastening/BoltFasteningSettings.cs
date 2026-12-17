@@ -86,6 +86,7 @@ public sealed class BoltFasteningSettings : Setting
         }
     } = 1;
 
+    public bool PickupFinalCylinderPress { get; set; }
     public bool PickupPreliminaryStartAfterHeadDown { get; set; }
     public bool PickupPreliminaryKeepHeadUp { get; set; }
 

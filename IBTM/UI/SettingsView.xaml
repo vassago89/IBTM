@@ -362,6 +362,11 @@
                                             </Style>
                                         </CheckBox.Style>
                                     </CheckBox>
+                                    <CheckBox x:Name="PickupFinalCylinderPressInput"
+                                        Content="{ui:Text 'Lower the head at final Z for IPM final tightening'}"
+                                        ToolTip="{ui:Text 'START → Start Z + descent distance → Cylinder down'}"
+                                        IsChecked="{Binding Settings.BoltFastening.PickupFinalCylinderPress, UpdateSourceTrigger=PropertyChanged}"
+                                        IsEnabled="{Binding IsSettingsEditAllowed}"/>
                                 </StackPanel>
                             </Border>
                             <Border Style="{StaticResource SettingCard}">

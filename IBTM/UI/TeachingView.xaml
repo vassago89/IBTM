@@ -279,7 +279,17 @@
                                     </Grid>
                                     <TextBlock Grid.Row="2" Text="{ui:Text 'Final tightening'}" Margin="0,0,12,0" VerticalAlignment="Center"/>
                                     <TextBox Grid.Row="2" Grid.Column="1" x:Name="FasteningFeedDistanceInput" Margin="0,0,8,0" ToolTip="{ui:Text '0 = no movement'}" Text="{Binding SelectedPoint.Position.Bolt.FeedDistance, UpdateSourceTrigger=LostFocus, ValidatesOnExceptions=True}"/>
-                                    <TextBox Grid.Row="2" Grid.Column="2" x:Name="FasteningFeedSecondsInput" Text="{Binding SelectedPoint.Position.Bolt.FeedSeconds, UpdateSourceTrigger=LostFocus, ValidatesOnExceptions=True}"/>
+                                    <TextBox Grid.Row="2" Grid.Column="2" x:Name="FasteningFeedSecondsInput" Text="{Binding SelectedPoint.Position.Bolt.FeedSeconds, UpdateSourceTrigger=LostFocus, ValidatesOnExceptions=True}">
+                                        <TextBox.Style>
+                                            <Style TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding SelectedPoint.IsPickupFinalCylinderPress}" Value="True">
+                                                        <Setter Property="IsEnabled" Value="False"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBox.Style>
+                                    </TextBox>
                                 </Grid>
                             </StackPanel>
                         </Border>

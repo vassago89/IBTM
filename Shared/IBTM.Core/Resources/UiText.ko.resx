@@ -3409,6 +3409,9 @@
   <data name="start ipm pre-tightening after head down" xml:space="preserve"><value>IPM 가체결 시 헤드 하강 후 시작</value></data>
   <data name="keep pickup head up during ipm pre-tightening" xml:space="preserve"><value>IPM 가체결 시 픽업 헤드 상승 유지</value></data>
   <data name="start ipm pre-tightening at start z" xml:space="preserve"><value>IPM 가체결 시작 Z 도착 후 체결</value></data>
+  <data name="lower the head at final z for ipm final tightening" xml:space="preserve"><value>IPM 본체결 시 최종 Z 도착 후 헤드 하강</value></data>
+  <data name="start → start z + descent distance → cylinder down" xml:space="preserve"><value>START → 시작 Z + 하강 거리 → 실린더 하강</value></data>
+  <data name="ipm final tightening ended before cylinder actuation." xml:space="preserve"><value>헤드 하강 명령 전 IPM 본체결 종료</value></data>
   <data name="pickup ipm final" xml:space="preserve"><value>픽업 · IPM 본체결</value></data>
   <data name="shooting pcb final" xml:space="preserve"><value>슈팅 · PCB 본체결</value></data>
   <data name="status poll interval (s)" xml:space="preserve"><value>상태 조회 주기 (s)</value></data>

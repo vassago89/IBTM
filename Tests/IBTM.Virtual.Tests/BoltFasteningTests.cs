@@ -1083,6 +1083,136 @@ public sealed class BoltFasteningTests
         Assert.False(work.Completed);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [InlineData(true, true)]
+    public async Task PickupFinalCylinderPressMovesDirectlyToDepthBeforePressing(bool finishBeforeDepth, bool operatorStop = false)
+    {
+        var settings = new BoltFasteningSettings
+        {
+            PickupFinalCylinderPress = true, PickupPreliminaryZ = 8, MonitorTorqueCurves = false,
+            PickupHead = new() { FasteningZ = 10 }, SafeZ = 3,
+            Motion = new() { HorizontalSpeed = 20_000, ZSpeed = finishBeforeDepth ? 10 : 500 },
+        };
+        var io = new VirtualIoService(Outputs(new BoltFasteningHardwareSettings(), new BoltFasteningStationHardwareSettings()), new());
+        io.Initialize();
+        using var motion = new VirtualMotionService(settings.Motion, new());
+        motion.Initialize();
+        await HomeAsync(motion, 20_000);
+        var observed = DispatchProxy.Create<IXyMotion, MachineTestSupport.DisplayReadMotion>();
+        var moves = (MachineTestSupport.DisplayReadMotion)observed;
+        moves.Motion = motion;
+        using var bus = new AdcControllerStub { SuppressCompletion = true };
+        var head = CreateAdcHead(bus, io, FasteningHead.Pickup, new(), 1, "Pickup", 115200);
+        var first = Bolt(1, FasteningHead.Pickup, 10, 20);
+        var second = Bolt(2, FasteningHead.Pickup, 30, 20);
+        first.FeedDistance = 1.25;
+        second.FeedDistance = 2.5;
+        first.FeedSeconds = second.FeedSeconds = 30;
+        var work = VirtualTestSupport.CreateFasteningBackup(io);
+        var units = new UnitSettings { ShootingBoltFeeder = false };
+        var station = new BoltFasteningStation(head, head, io, observed, new(motion), settings, work,
+            new RecipeManager(OpenMachineStore(), new()) { Current = { Pcb = new() { BoltPoints = [first, second] } } },
+            units, new BoltFeederUnit(io, new(), units));
+        io.SetInput(InputIo.BoltFasteningHeatSink1Present, true);
+        await work.SeatAsync(CancellationToken.None);
+        var assembly = work.GetAssembly(HeatSinkSlot.HeatSink1);
+        var preliminary = new BoltResult(true, 1) { Stage = BoltFasteningStage.Preliminary };
+        assembly.RecordBolt(first.Head, first.Id, preliminary);
+        if (finishBeforeDepth)
+            assembly.RecordBolt(second.Head, second.Id, preliminary);
+        else
+            io.SetInput(InputIo.PickupHeadVacuumDetected, true);
+        io.AutoResponseEnabled = false;
+        var tableChanges = new List<bool>();
+        var presses = new List<double>();
+        io.OutputChanged += (output, on) =>
+        {
+            if (output == OutputIo.PickupTableDown)
+            {
+                tableChanges.Add(on);
+                io.SetInputs((InputIo.PickupTableDown, on), (InputIo.PickupTableUp, !on));
+            }
+            if (station.ActiveStage == BoltFasteningStage.Preliminary)
+            {
+                if (output == OutputIo.PickupHeadDown)
+                {
+                    if (on)
+                        Assert.Equal(settings.PickupPreliminaryZ, motion.Position.Z);
+                    io.SetInputs((InputIo.PickupHeadDown, on), (InputIo.PickupHeadUp, !on));
+                    io.SetInput(InputIo.PickupHeadVacuumDetected, false);
+                    bus.SuppressCompletion = false;
+                }
+                return;
+            }
+            if (output == OutputIo.PickupBoltStart && on)
+            {
+                Assert.Equal(settings.SafeZ, motion.Position.Z);
+                Assert.Equal(StationCylinderState.Up, station.PickupHeadPosition);
+                Assert.Equal(StationCylinderState.Down, station.PickupTablePosition);
+                bus.SuppressCompletion = true;
+                moves.AxisMoves.Clear();
+            }
+            if (output != OutputIo.PickupHeadDown)
+                return;
+            // The bolt stops the press between sensors.
+            io.SetInput(InputIo.PickupHeadUp, !on);
+            if (!on)
+                return;
+            Assert.True(bus.Running);
+            Assert.False(motion.IsMoving);
+            Assert.Equal((MotionAxis.Z, motion.Position.Z), Assert.Single(moves.AxisMoves));
+            Assert.Equal(settings.Motion.ZSpeed, moves.LastMoveVelocity);
+            presses.Add(motion.Position.Z);
+            bus.ResultStatus = presses.Count == 1 ? AdcEventStatus.FasteningOk : AdcEventStatus.FasteningNg;
+            bus.SuppressCompletion = false;
+        };
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(6));
+        if (finishBeforeDepth)
+        {
+            motion.PositionChanged += (x, y, z) =>
+            {
+                if (z <= settings.PickupHead.FasteningZ + 0.1)
+                    return;
+                if (operatorStop)
+                    stop.Cancel();
+                else
+                    bus.SuppressCompletion = false;
+            };
+        }
+        var run = station.RunAsync(stop.Token, selectedBolts: [first.Id, second.Id]);
+        if (finishBeforeDepth)
+        {
+            if (operatorStop)
+                await run;
+            else
+                await Assert.ThrowsAsync<MotionInterlockException>(() => run);
+            Assert.Empty(presses);
+            var result = assembly.PickupBoltResults[second.Id];
+            Assert.False(result.Success);
+            Assert.Equal(operatorStop ? BoltResultSource.Interrupted : BoltResultSource.Controller, result.Source);
+            Assert.Same(preliminary, result.PreliminaryResult);
+            Assert.Null(result.ZFeedDistance);
+            Assert.False(work.Completed);
+        }
+        else
+        {
+            await run;
+            Assert.Equal(new[] { 12.5, 11.25 }, presses);
+            Assert.Equal(new[] { true, false }, tableChanges);
+            Assert.Equal(3, bus.StartWrites);
+            Assert.True(assembly.PickupBoltResults[second.Id].Success);
+            Assert.True(assembly.PickupBoltResults[second.Id].PreliminaryResult!.Success);
+            Assert.False(assembly.PickupBoltResults[first.Id].Success);
+            Assert.Null(assembly.PickupBoltResults[second.Id].ZFeedDistance);
+            Assert.Null(assembly.PickupBoltResults[first.Id].ZFeedDistance);
+            Assert.True(work.Completed);
+        }
+        Assert.False(io.GetOutput(OutputIo.PickupBoltStart));
+        Assert.False(io.GetOutput(OutputIo.PickupHeadDown));
+    }
+
     [Fact]
     public async Task ResumedPickupFinalChecksOutputAndWaitsForBothInputsAfterXy()
     {
@@ -1636,7 +1766,7 @@ public sealed class BoltFasteningTests
         using var motion = new VirtualMotionService(settings.Motion, new());
         motion.Initialize();
         await HomeAsync(motion, 20_000);
-        using var bus = new AdcControllerStub();
+        using var bus = new AdcControllerStub { SuppressCompletion = true };
         using var pickupBus = new VirtualAdcBus();
         var shooting = CreateAdcHead(bus, io, FasteningHead.Shooting, new(), 1, "Virtual", 115200);
         var pickup = CreateAdcHead(pickupBus, io, FasteningHead.Pickup, new(), 1, "Virtual", 115200);
@@ -1657,6 +1787,11 @@ public sealed class BoltFasteningTests
         var storageFailure = new IOException("Result storage failed.");
         var stopFailure = new IOException("START OFF failed.");
         var headWasLowered = false;
+        io.InputChanged += (input, on) =>
+        {
+            if (input == InputIo.ShootingHeadDown && on)
+                bus.SuppressCompletion = false;
+        };
         io.OutputChanged += (output, on) =>
         {
             if (output == OutputIo.ShootBolt && on)

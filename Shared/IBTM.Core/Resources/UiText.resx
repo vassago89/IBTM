@@ -3411,6 +3411,9 @@ Supply: PCB 1, travel Z</value>
   <data name="start ipm pre-tightening after head down" xml:space="preserve"><value>Start IPM pre-tightening after the head is down</value></data>
   <data name="keep pickup head up during ipm pre-tightening" xml:space="preserve"><value>Keep pickup head up during IPM pre-tightening</value></data>
   <data name="start ipm pre-tightening at start z" xml:space="preserve"><value>Start IPM pre-tightening at start Z</value></data>
+  <data name="lower the head at final z for ipm final tightening" xml:space="preserve"><value>IPM final tightening · Lower head at final Z</value></data>
+  <data name="start → start z + descent distance → cylinder down" xml:space="preserve"><value>START → Start Z + descent distance → Cylinder down</value></data>
+  <data name="ipm final tightening ended before cylinder actuation." xml:space="preserve"><value>IPM final tightening ended before cylinder actuation</value></data>
   <data name="pickup ipm final" xml:space="preserve"><value>Pickup · IPM final tightening</value></data>
   <data name="shooting pcb final" xml:space="preserve"><value>Shooting · PCB final tightening</value></data>
   <data name="status poll interval (s)" xml:space="preserve"><value>Status poll interval (s)</value></data>
