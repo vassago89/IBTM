@@ -1520,7 +1520,7 @@ public sealed class MachineLifecycleTests
                 Assert.Equal(pcb == unreadPcb ? UiText.Get("NG · Not Read") : assembly.PcbBarcode, panel.Barcode);
                 Assert.Equal(UiText.Get(assembly.Result), panel.Status);
                 Assert.Equal(2, panel.Bolts.Count);
-                Assert.All(panel.Bolts, row => Assert.Null(row.Torque));
+                Assert.All(panel.Bolts, row => Assert.Null(row.TorqueText));
             }
             Assert.Equal(UiText.Get("NG · Not Read"), unreadPcb == HeatSinkSlot.HeatSink1 ? view.InspectionPcb1Barcode : view.InspectionPcb2Barcode);
             Assert.True(work.HasNg);

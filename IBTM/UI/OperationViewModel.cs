@@ -29,7 +29,8 @@ public sealed record DoorSensorDisplay(string Name, IoInputStatus Input);
 public sealed record StartBlockNotice(string Text, StartArea? Area = null, Guid? BoltId = null);
 
 public sealed record InspectionBoltRow(
-    string Name, double? Torque, string? FasteningVerdict, double Height, string HeightVerdict);
+    string Name, string? TorqueText, string? FasteningVerdict, double Height, string HeightVerdict,
+    bool IsMaximumTorqueExceeded = false);
 
 public sealed partial class InspectionPcbPanel : ObservableObject
 {
@@ -1417,8 +1418,8 @@ public partial class OperationViewModel : ObservableObject
                 { Source: BoltResultSource.DryRun } => "NG",
                 _ => result.Success ? "OK" : "NG",
             };
-            rows.Add(new(layout.GetBoltName(bolt.Id), result?.CompensatedTorque, verdict,
-                height.Height, height.Success ? "OK" : "NG"));
+            rows.Add(new(layout.GetBoltName(bolt.Id), result?.TorqueText, verdict,
+                height.Height, height.Success ? "OK" : "NG", result?.IsMaximumTorqueExceeded == true));
         }
 
         panel.Barcode = BarcodeText(assembly);

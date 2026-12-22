@@ -1300,7 +1300,7 @@ public sealed class PcbHistoryTests
             first.RecordHeight(ipm.Id, new(now, new(3, 4, 11), 10, 1, 1.2));
             Assert.Equal("PCB-A", firstPanel.Barcode);
             Assert.Collection(firstPanel.Bolts,
-                row => Assert.Equal(new InspectionBoltRow("IPM 1", 8, "OK", 1, "OK"), row),
+                row => Assert.Equal(new InspectionBoltRow("IPM 1", "8", "OK", 1, "OK"), row),
                 row => Assert.Equal(new InspectionBoltRow("PCB 1", null, UiText.Get("Manual"), 1.5, "NG"), row));
             Assert.Empty(secondPanel.Bolts);
             second.IsDataMatrixNgExcluded = true;
@@ -1313,7 +1313,7 @@ public sealed class PcbHistoryTests
             Assert.Equal("NG", firstPanel.Status);
             Assert.Equal("OK", secondPanel.Status);
             Assert.Equal(UiText.Get("Not read"), secondPanel.Barcode);
-            Assert.Null(Assert.Single(secondPanel.Bolts).Torque);
+            Assert.Null(Assert.Single(secondPanel.Bolts).TorqueText);
             first.ClearInspectionResults();
             Assert.Null(firstPanel.Barcode);
             Assert.Empty(firstPanel.Bolts);
