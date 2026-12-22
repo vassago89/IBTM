@@ -268,7 +268,7 @@ public sealed class MachineController : INotifyPropertyChanged
             or nameof(MachineState.SafetyReady) or nameof(MachineState.DoorInterlockReady)
             or nameof(MachineState.Alarm);
         if (readinessChanged || e.PropertyName == nameof(MachineState.SetupEnabled))
-            CheckStartMaterials();
+            NotifyStartChecksChanged();
         if (readinessChanged || e.PropertyName == nameof(MachineState.IsRunning))
         {
             PropertyChanged?.Invoke(this, new(nameof(IsStartAllowed)));
@@ -639,9 +639,7 @@ public sealed class MachineController : INotifyPropertyChanged
         get
         {
             var block = GetStartBlocks(_state.FeedbackReadiness).FirstOrDefault();
-            if (block != StartBlockReason.None)
-                return block;
-            return GetStartMaterialBlock();
+            return block != StartBlockReason.None || _state.AutomaticRunning ? block : GetStartMaterialBlock();
         }
     }
 
@@ -697,10 +695,9 @@ public sealed class MachineController : INotifyPropertyChanged
         }
     }
 
-    public void CheckStartMaterials()
+    internal void NotifyStartChecksChanged()
     {
         PropertyChanged?.Invoke(this, new(nameof(StartChecks)));
-        PropertyChanged?.Invoke(this, new(nameof(StartBlock)));
     }
 
     public StartBlockReason GetStartMaterialBlock(
@@ -752,7 +749,7 @@ public sealed class MachineController : INotifyPropertyChanged
         station.GetAssembly(job, heatSink).IsPlacementCompleted = true;
         station.Restart(job);
         _log?.LogWarning("Operator marked PCB placement complete: job={Job}, heatSink={HeatSink}.", job.Id, heatSink);
-        CheckStartMaterials();
+        NotifyStartChecksChanged();
     }
 
     internal static bool IsPreliminaryCompletionAllowed(FasteningHead head, BoltResult? result)
@@ -798,6 +795,7 @@ public sealed class MachineController : INotifyPropertyChanged
                     RecordedAt = DateTimeOffset.Now,
                     Stage = bolt.Head == FasteningHead.Pickup ? BoltFasteningStage.Final : BoltFasteningStage.Single,
                     PreliminaryResult = previous is { Stage: BoltFasteningStage.Preliminary, Success: true }
+                        or { IsPreliminaryNgExcluded: true }
                         ? previous : previous?.PreliminaryResult ?? previous?.PreviousFinalResult?.PreliminaryResult,
                 };
                 break;
@@ -811,7 +809,7 @@ public sealed class MachineController : INotifyPropertyChanged
         station.Restart(job);
         _log?.LogWarning("Operator changed bolt work: job={Job}, bolt={Bolt}, head={Head}, action={Action}.",
             job.Id, bolt.Id, bolt.Head, action);
-        CheckStartMaterials();
+        NotifyStartChecksChanged();
     }
 
     public void ChangeCarrierWork(
@@ -860,7 +858,7 @@ public sealed class MachineController : INotifyPropertyChanged
                 throw new ArgumentOutOfRangeException(nameof(action));
         }
         _log?.LogWarning("Operator changed carrier work: {Area}, job={Job}, action={Action}.", area, job.Id, action);
-        CheckStartMaterials();
+        NotifyStartChecksChanged();
     }
 
     private bool IsStartAllowedFor(StartBlockReason block, bool running)
@@ -944,7 +942,6 @@ public sealed class MachineController : INotifyPropertyChanged
                     return;
                 operation.Token.ThrowIfCancellationRequested();
 
-                CheckStartMaterials();
                 if (GetStartMaterialBlock(resumeFastening, resumePlacement) != StartBlockReason.None)
                     return;
                 var placementTargets = resumePlacement is null ? null
@@ -963,10 +960,16 @@ public sealed class MachineController : INotifyPropertyChanged
                 if (!_inspectionStation.Station.CarrierPresent)
                     _inspectionStation.Station.ClearJob();
 
-                // Clear is a one-start acknowledgement, not permission to resume after another stop.
-                foreach (var station in new[] { _pcbPlacement.Station, _fasteningStation.Station, _inspectionStation.Station })
-                    if (station.IsRestartAllowed)
-                        station.Restart(station.CurrentJob);
+                // Rework approval is good for one START attempt, even if preparation is cancelled.
+                var rework = new[] { _pcbPlacement.Station, _fasteningStation.Station, _inspectionStation.Station }
+                    .Where(station => station.IsRestartAllowed)
+                    .Select(station => (Station: station, Job: station.CurrentJob)).ToArray();
+                void ConsumeReworkApproval()
+                {
+                    foreach (var (station, job) in rework)
+                        if (station.CurrentJob == job)
+                            station.Restart(job);
+                }
 
                 var startedInManual = _state.ManualMode;
                 var feedbackStartedAt = Stopwatch.GetTimestamp();
@@ -1113,6 +1116,11 @@ public sealed class MachineController : INotifyPropertyChanged
                     StopWhenOperationBecomesUnavailable();
                     operation.Token.ThrowIfCancellationRequested();
                     failureAlarm = MachineAlarm.IoCommunication;
+                    if (GetStartMaterialBlock(resumeFastening, resumePlacement) != StartBlockReason.None)
+                        return;
+
+                    ConsumeReworkApproval();
+                    operation.Token.ThrowIfCancellationRequested();
                     _state.AutomaticRunning = true;
                     using var cycle = CancellationTokenSource.CreateLinkedTokenSource(operation.Token);
                     await RunAutomaticUnitsAsync(cycle, resumeFastening);
@@ -1122,7 +1130,10 @@ public sealed class MachineController : INotifyPropertyChanged
                     _pcbPlacement.Changed -= StopWhenOperationBecomesUnavailable;
                     _state.Changed -= StopWhenOperationBecomesUnavailable;
                     _feedback.Sampled -= StopWhenMotionFeedbackBecomesUnavailable;
-                    _state.AutomaticRunning = false;
+                    if (_state.AutomaticRunning)
+                        _state.AutomaticRunning = false;
+                    else
+                        ConsumeReworkApproval();
                     _inspectionStation.ClearInspectionRequest();
                     try
                     {
@@ -1952,6 +1963,7 @@ public sealed class MachineController : INotifyPropertyChanged
 
     public async Task ResetAsync()
     {
+        PcbHistory.SaveError = null;
         Task resetTask;
         lock (_resetGate)
         {

@@ -47,7 +47,7 @@ public sealed partial class PcbHistoryWriter : ObservableObject, IAsyncDisposabl
     public event Action<string, long>? ImageSaved;
 
     [ObservableProperty]
-    public partial string? SaveError { get; private set; }
+    public partial string? SaveError { get; internal set; }
 
     [ObservableProperty]
     public partial int PendingCount { get; private set; }
@@ -170,8 +170,9 @@ public sealed partial class PcbHistoryWriter : ObservableObject, IAsyncDisposabl
             catch (Exception exception)
             {
                 var number = write.Assembly.PcbNumber?.ToString() ?? "—";
-                SaveError = UiText.Format($"PCB {number} save failed ({file}): {UiText.Get(exception)}");
-                _log.LogError(exception, "PCB {Number} save failed at {File}.", number, file);
+                var reason = UiText.Get(exception);
+                _log.LogError(exception, "PCB {Number} save failed at {File}: {Reason}", number, file, reason);
+                SaveError = UiText.Format($"PCB {number} save failed ({file}): {reason}");
             }
 
             lock (_gate)

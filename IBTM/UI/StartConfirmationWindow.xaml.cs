@@ -129,6 +129,7 @@ public partial class StartConfirmationWindow : Window
     private void OnClosed(object? sender, EventArgs e)
     {
         _viewModel.PropertyChanged -= OnViewModelPropertyChanged;
+        DataContext = null;
         _viewModel.IsFasteningResumeConfirmed = false;
         _viewModel.IsPlacementResumeConfirmed = false;
         _viewModel.CheckStartCommand.Cancel();

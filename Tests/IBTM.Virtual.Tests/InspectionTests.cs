@@ -380,20 +380,26 @@ public sealed class InspectionTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task EditingInspectionTeachingWakesWaitWithoutSaving(bool barcode)
+    [InlineData(false, true)]
+    public async Task EditingInspectionTeachingWakesWaitWithoutSaving(bool barcode, bool skipBoltPhotos = false)
     {
         var io = new VirtualIoService(Outputs(new NgCarrierTransferHardwareSettings(), new InspectionGantryHardwareSettings()), new());
         io.Initialize();
         var store = OpenMachineStore();
         var recipes = new RecipeManager(store, new());
         recipes.Current.Name = "Teaching wait";
+        recipes.Current.BoltInspection.HeightMeasurementCount = 1;
         recipes.Current.Pcb.BoltPoints = [new() { Id = VirtualTestSupport.BoltId(1), X = barcode ? 0 : null, Y = 0 }];
         recipes.Current.CarrierImages = [
             new() { Number = 1, IsBarcode = true, Center = new(), Region = barcode ? null : new(0, 0, 20, 20) },
             new() { Number = 2, BoltId = VirtualTestSupport.BoltId(1), Center = new(), Region = barcode ? new(0, 0, 20, 20) : null },
         ];
         store.SaveRecipe(recipes.Current);
-        var settings = new InspectionGantrySettings { CameraResolution = VirtualImageFactory.InspectionMillimetersPerPixel };
+        var settings = new InspectionGantrySettings
+        {
+            CameraResolution = VirtualImageFactory.InspectionMillimetersPerPixel,
+            SkipBoltPhotos = skipBoltPhotos,
+        };
         var transfer = new NgCarrierTransferSettings
         {
             WaitingPosition = new(), CarrierPickupPosition = new(), ShuttlePlacePosition = new() { X = 100, Y = 100 },
@@ -428,11 +434,12 @@ public sealed class InspectionTests
         using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(5));
         var waiting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var resumed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var expectedStep = skipBoltPhotos ? InspectionStationState.MeasuringHeight : InspectionStationState.InspectingPoint;
         station.Trace += message =>
         {
             if (message.Contains($": {InspectionStationState.TeachingRequired} "))
                 waiting.TrySetResult();
-            if (message.StartsWith($"InspectionStation: {InspectionStationState.InspectingPoint} ", StringComparison.Ordinal)
+            if (message.StartsWith($"InspectionStation: {expectedStep} ", StringComparison.Ordinal)
                 && (station.ActiveBolt is null) == barcode)
             {
                 resumed.TrySetResult();
@@ -442,7 +449,7 @@ public sealed class InspectionTests
         var run = station.RunAsync(stop.Token);
         try
         {
-            await waiting.Task.WaitAsync(TimeSpan.FromSeconds(2));
+            await waiting.Task.WaitAsync(stop.Token);
             if (barcode)
                 recipes.Current.CarrierImages[0].Region = new(0, 0, 20, 20);
             else

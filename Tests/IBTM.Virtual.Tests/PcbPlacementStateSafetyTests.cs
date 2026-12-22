@@ -197,10 +197,8 @@ public sealed class PcbPlacementStateSafetyTests
         }
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task IpmUsesConfiguredDelayWithoutFeedback(bool down)
+    [Fact]
+    public async Task IpmDelayAppliesOnlyToDownCommand()
     {
         using var rig = new PlacementRig();
         rig.Settings.IpmDelaySeconds = 0.1;
@@ -209,17 +207,22 @@ public sealed class PcbPlacementStateSafetyTests
         using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(3));
 
         var elapsed = Stopwatch.StartNew();
-        var operation = rig.Placer.SetIpmDownAsync(down, stop.Token);
-        Assert.Equal(down, rig.Io.GetOutput(OutputIo.PcbPlacementIpmDown));
+        var operation = rig.Placer.SetIpmDownAsync(true, stop.Token);
+        Assert.True(rig.Io.GetOutput(OutputIo.PcbPlacementIpmDown));
         Assert.False(operation.IsCompleted);
 
         await operation;
         Assert.True(elapsed.ElapsedMilliseconds >= 90);
 
+        var raise = rig.Placer.SetIpmDownAsync(false, stop.Token);
+        Assert.True(raise.IsCompletedSuccessfully);
+        Assert.False(rig.Io.GetOutput(OutputIo.PcbPlacementIpmDown));
+        await raise;
+
         rig.Settings.IpmDelaySeconds = 0;
-        var immediate = rig.Placer.SetIpmDownAsync(!down, stop.Token);
+        var immediate = rig.Placer.SetIpmDownAsync(true, stop.Token);
         Assert.True(immediate.IsCompletedSuccessfully);
-        Assert.Equal(!down, rig.Io.GetOutput(OutputIo.PcbPlacementIpmDown));
+        Assert.True(rig.Io.GetOutput(OutputIo.PcbPlacementIpmDown));
         await immediate;
     }
 

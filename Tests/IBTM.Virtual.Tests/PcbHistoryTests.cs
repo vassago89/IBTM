@@ -196,10 +196,13 @@ public sealed class PcbHistoryTests
         var settings = new MachineSettings();
         Assert.False(settings.InspectionGantry.ExcludeDataMatrixFromNg);
         settings.InspectionGantry.ExcludeDataMatrixFromNg = true;
+        Assert.False(settings.InspectionGantry.SkipBoltPhotos);
+        settings.InspectionGantry.SkipBoltPhotos = true;
         settings.PcbHistory.Directory = store.DatabaseFile + ".results";
         await store.SaveSettingsAsync(settings.Sections);
-        Assert.True(new MachineStore(store.DatabaseFile).LoadSettings()
-            .Get<InspectionGantrySettings>().ExcludeDataMatrixFromNg);
+        var saved = new MachineStore(store.DatabaseFile).LoadSettings().Get<InspectionGantrySettings>();
+        Assert.True(saved.ExcludeDataMatrixFromNg);
+        Assert.True(saved.SkipBoltPhotos);
         await using var services = new ServiceCollection().AddSingleton(store)
             .AddVirtualApplication(settings).BuildServiceProvider();
         var history = services.GetRequiredService<PcbHistoryWriter>();
@@ -222,6 +225,59 @@ public sealed class PcbHistoryTests
         var image = Assert.Single(reopened.LoadPcbImages(record));
         Assert.False(image.Success);
         Assert.Equal(UiText.Get("Not read"), new PcbInspectionImageItem(image, null, new Recipe()).Verdict);
+    }
+
+    [Fact]
+    public async Task IpmFinalVerdictAndPreliminaryNgSurviveReload()
+    {
+        await using var services = MachineTestSupport.CreateDiagnosticServices();
+        var history = services.GetRequiredService<PcbHistoryWriter>();
+        var store = services.GetRequiredService<MachineStore>();
+        var directory = store.DatabaseFile + ".results";
+        var settings = services.GetRequiredService<MachineSettings>();
+        settings.PcbHistory.Directory = directory;
+        settings.BoltFastening.PickupFinalResultOnly = true;
+        var operation = services.GetRequiredService<OperationViewModel>();
+        var assembly = services.GetRequiredService<BoltFasteningStation>().Station.GetAssembly(HeatSinkSlot.HeatSink1);
+        var boltId = VirtualTestSupport.BoltId(1);
+        var controller = new BoltControllerData("COM9", 1, 1, 250, 2, 2, 200, 0, 0, 360, 1, 0, 0, 0, 0, null);
+        var preliminary = new BoltResult(false, 0.5)
+        {
+            Stage = BoltFasteningStage.Preliminary,
+            RecordedAt = DateTimeOffset.Now,
+            Controller = controller,
+            IsPreliminaryNgExcluded = true,
+        };
+        assembly.RecordBolt(FasteningHead.Pickup, boltId, preliminary);
+        Assert.Empty(operation.InspectionPanels[0].Bolts);
+        await history.FlushAsync();
+        var details = operation.PcbDetails;
+        details.Record = Assert.Single(operation.PcbRecords);
+        Assert.Equal(UiText.Get("Final tightening pending"), Assert.Single(details.BoltResults).Verdict);
+        Assert.Equal("NG", Assert.Single(details.BoltStages).StageVerdict);
+        assembly.RecordBolt(FasteningHead.Pickup, boltId, new(true, 8)
+        {
+            Stage = BoltFasteningStage.Final,
+            RecordedAt = preliminary.RecordedAt.Value.AddSeconds(1),
+            Controller = controller with { Angle3 = 720 },
+            PreliminaryResult = preliminary,
+        });
+        assembly.CompleteFastening();
+        assembly.CompleteInspection();
+        await history.FlushAsync();
+
+        var record = Assert.Single(VirtualTestSupport.OpenMachineStore(store.DatabaseFile).LoadPcbs(directory));
+        Assert.Equal(AssemblyResult.Ok, record.FasteningResult);
+        details.Record = record;
+        await details.LoadCurvesCommand.ExecutionTask!;
+        var row = Assert.Single(details.BoltResults);
+        Assert.Equal("OK", row.Verdict);
+        Assert.Equal(3, row.Result.TotalTurns);
+        Assert.False(record.PickupBoltResults[boltId].PreliminaryResult!.Success);
+        Assert.Equal(new[] { BoltFasteningStage.Preliminary, BoltFasteningStage.Final },
+            details.BoltStages.Select(stage => stage.Result.Stage));
+        Assert.Equal(new[] { "NG", "OK" }, details.BoltStages.Select(stage => stage.StageVerdict));
+        await operation.ShutdownAsync();
     }
 
     [Fact]
@@ -900,6 +956,12 @@ public sealed class PcbHistoryTests
         {
             await history.FlushAsync();
             Assert.Equal(1, assembly.PcbNumber);
+            Assert.NotNull(history.SaveError);
+            await view.ResetCommand.ExecuteAsync(null);
+            Assert.Null(history.SaveError);
+            Assert.Contains(services.GetRequiredService<ApplicationLog>().Snapshot(), entry =>
+                entry.Level == "ERROR" && entry.Source == typeof(PcbHistoryWriter).FullName
+                && entry.Message.Contains("PCB 1 save failed") && entry.Detail is not null);
             assembly.RecordInspectionCapture(new(VirtualTestSupport.BoltId(1), DateTimeOffset.Now,
                 new ImageFrame(1, 1, 3, [42, 42, 42]), null, null));
             await history.FlushAsync();
@@ -1186,7 +1248,7 @@ public sealed class PcbHistoryTests
     }
 
     [Fact]
-    public async Task RecentFasteningFollowsResultsWhileInactiveAndHistorySavingFails()
+    public async Task InspectionPanelsJoinOnlyTheMeasuredPcbEvenWhenHistorySavingFails()
     {
         var store = VirtualTestSupport.OpenMachineStore();
         var settings = new MachineSettings();
@@ -1197,45 +1259,68 @@ public sealed class PcbHistoryTests
         var history = services.GetRequiredService<PcbHistoryWriter>();
         var fastening = services.GetRequiredService<BoltFasteningStation>().Station;
         var inspection = services.GetRequiredService<InspectionStation>().Station;
-        var existing = fastening.GetAssembly(HeatSinkSlot.HeatSink1);
-        var timestamp = DateTimeOffset.Now;
-        var measured = new BoltResult(true, 8) { RecordedAt = timestamp, ToolHead = FasteningHead.Shooting };
-        existing.RecordBolt(FasteningHead.Pickup, VirtualTestSupport.BoltId(1), measured);
+        var layout = services.GetRequiredService<RecipeManager>().Current.Pcb;
+        var ipm = new BoltPoint { Name = "IPM 1", Head = FasteningHead.Pickup };
+        var pcb = new BoltPoint { Name = "PCB 1" };
+        var other = new BoltPoint { Name = "PCB 1", HeatSink = HeatSinkSlot.HeatSink2 };
+        layout.BoltPoints = [pcb, other, ipm];
+        settings.BoltFastening.FirstFasteningHead = FasteningHead.Pickup;
+        settings.BoltFastening.PickupFinalResultOnly = true;
+        var first = fastening.GetAssembly(HeatSinkSlot.HeatSink1);
+        var controller = new BoltControllerData("COM9", 1, 1, 250, 1, 8, 200, 0, 0, 360, 1, 0, 0, 0, 0, null)
+        {
+            TorqueCompensationPercent = 80,
+        };
+        first.RecordBolt(ipm.Head, ipm.Id, new(true, 10)
+        {
+            Stage = BoltFasteningStage.Final, Controller = controller,
+            PreliminaryResult = new(false, 2)
+            {
+                Stage = BoltFasteningStage.Preliminary, Controller = controller, IsPreliminaryNgExcluded = true,
+            },
+        });
+        first.RecordBolt(pcb.Head, pcb.Id, new(true, null, BoltResultSource.Manual));
         var view = services.GetRequiredService<OperationViewModel>();
         try
         {
-            Assert.Same(measured, view.RecentFastening?.Result);
-            Assert.Equal(FasteningHead.Shooting, view.RecentFastening?.Head);
-            await history.FlushAsync();
             view.Deactivate();
-            var manual = new BoltResult(true, null, BoltResultSource.Manual)
-            {
-                RecordedAt = timestamp.AddSeconds(1),
-            };
-            existing.ChangeBoltResult(FasteningHead.Pickup, VirtualTestSupport.BoltId(1), manual);
-            Assert.Same(manual, view.RecentFastening?.Result);
-            Assert.Equal(FasteningHead.Pickup, view.RecentFastening?.Head);
             fastening.TransferAssembliesTo(inspection, fastening.CurrentJob, inspection.CurrentJob);
-            existing.PcbBarcode = "Inspected";
-            Assert.Same(manual, view.RecentFastening?.Result);
-
-            var placement = services.GetRequiredService<PcbPlacer>().Station;
-            var next = placement.GetAssembly(HeatSinkSlot.HeatSink2);
-            placement.TransferAssembliesTo(fastening, placement.CurrentJob, fastening.CurrentJob);
-            var interrupted = new BoltResult(false, null, BoltResultSource.Interrupted)
-            {
-                RecordedAt = timestamp.AddSeconds(2),
-            };
-            next.RecordBolt(FasteningHead.Shooting, VirtualTestSupport.BoltId(2), interrupted);
-            Assert.Same(interrupted, view.RecentFastening?.Result);
-            Assert.Equal(HeatSinkSlot.HeatSink2, view.RecentFastening?.HeatSink);
-            Assert.Equal(FasteningHead.Shooting, view.RecentFastening?.Head);
+            var second = inspection.GetAssembly(other.HeatSink);
+            var firstPanel = view.InspectionPanels[0];
+            var secondPanel = view.InspectionPanels[1];
+            var now = DateTimeOffset.Now;
+            first.PcbBarcode = "PCB-A";
+            first.RecordHeightReference(new(now, new(0, 0, 10), new(1, 0, 10), new(0, 1, 10)));
+            first.RecordHeight(pcb.Id, new(now, new(1, 2, 11.5), 10, 1, 1.2));
+            Assert.Null(firstPanel.Barcode);
+            Assert.Empty(firstPanel.Bolts);
+            first.RecordHeight(ipm.Id, new(now, new(3, 4, 11), 10, 1, 1.2));
+            Assert.Equal("PCB-A", firstPanel.Barcode);
+            Assert.Collection(firstPanel.Bolts,
+                row => Assert.Equal(new InspectionBoltRow("IPM 1", 8, "OK", 1, "OK"), row),
+                row => Assert.Equal(new InspectionBoltRow("PCB 1", null, UiText.Get("Manual"), 1.5, "NG"), row));
+            Assert.Empty(secondPanel.Bolts);
+            second.IsDataMatrixNgExcluded = true;
+            second.PcbBarcode = null;
+            second.RecordHeightReference(first.HeightReference!);
+            second.RecordHeight(other.Id, new(now, new(4, 5, 10.5), 10, 0, 1));
+            Assert.Equal(UiText.Get(AssemblyResult.Pending), secondPanel.Status);
+            first.CompleteInspection();
+            second.CompleteInspection();
+            Assert.Equal("NG", firstPanel.Status);
+            Assert.Equal("OK", secondPanel.Status);
+            Assert.Equal(UiText.Get("Not read"), secondPanel.Barcode);
+            Assert.Null(Assert.Single(secondPanel.Bolts).Torque);
+            first.ClearInspectionResults();
+            Assert.Null(firstPanel.Barcode);
+            Assert.Empty(firstPanel.Bolts);
+            Assert.Single(secondPanel.Bolts);
+            await history.FlushAsync();
             Assert.NotNull(history.SaveError);
         }
         finally
         {
             File.Delete(settings.PcbHistory.Directory);
-            await history.FlushAsync();
             await view.ShutdownAsync();
         }
     }

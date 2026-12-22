@@ -12,8 +12,7 @@ public sealed class RecordPositionButton : Button
         if (DataContext is not TeachingViewModel { SelectedPoint: { } point } teaching)
             return;
 
-        var inspectionBolt = Command == teaching.RecordInspectionBoltPositionCommand;
-        var mode = inspectionBolt ? TeachMode.XYOnly : point.Position.Mode;
+        var mode = Command == teaching.RecordInspectionPositionCommand ? TeachMode.XYOnly : point.Position.Mode;
         var replacement = mode switch
         {
             _ when point.UsesFiducialAlignment && (mode == TeachMode.XYOnly

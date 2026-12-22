@@ -651,14 +651,20 @@
   <data name="fastening ok" xml:space="preserve">
     <value>체결 OK</value>
   </data>
-  <data name="fastening result timeout (s)" xml:space="preserve">
-    <value>체결 결과 제한 시간 (s)</value>
+  <data name="ipm pre-tightening timeout (s)" xml:space="preserve">
+    <value>IPM 가체결 제한 시간 (s)</value>
+  </data>
+  <data name="final tightening timeout (s)" xml:space="preserve">
+    <value>본체결 제한 시간 (s)</value>
   </data>
   <data name="fastening time" xml:space="preserve">
     <value>체결 시간</value>
   </data>
-  <data name="fastening timeout must be greater than 0 s." xml:space="preserve">
-    <value>체결 결과 제한 시간: 0초 초과 입력</value>
+  <data name="ipm pre-tightening timeout must be greater than 0 s." xml:space="preserve">
+    <value>IPM 가체결 제한 시간은 0초보다 커야 함</value>
+  </data>
+  <data name="final tightening timeout must be greater than 0 s." xml:space="preserve">
+    <value>본체결 제한 시간은 0초보다 커야 함</value>
   </data>
   <data name="fastening..." xml:space="preserve">
     <value>체결 중</value>
@@ -875,9 +881,6 @@
   </data>
   <data name="inspection heat sink 2 present" xml:space="preserve">
     <value>검사 히트싱크 2 감지</value>
-  </data>
-  <data name="inspection image" xml:space="preserve">
-    <value>검사 이미지</value>
   </data>
   <data name="inspection images" xml:space="preserve">
     <value>검사 이미지</value>
@@ -2488,9 +2491,6 @@
   <data name="{0} unlinked image(s) excluded." xml:space="preserve">
     <value>검사점에 연결되지 않은 이미지 {0}개 제외</value>
   </data>
-  <data name="{0} · data matrix" xml:space="preserve">
-    <value>{0} 데이터 매트릭스</value>
-  </data>
   <data name="{0} · multiple reference images" xml:space="preserve">
     <value>{0} 기준 이미지 중복</value>
   </data>
@@ -3001,6 +3001,7 @@
   <data name="motion refresh interval (ms, all units)" xml:space="preserve">
     <value>갱신 주기 (ms)</value>
   </data>
+  <data name="final torque" xml:space="preserve"><value>본체결 토크</value></data>
   <data name="pre-tightening" xml:space="preserve">
     <value>가체결</value>
   </data>
@@ -3087,9 +3088,6 @@
   </data>
   <data name=" · dilate off" xml:space="preserve">
     <value> 확장 안 함</value>
-  </data>
-  <data name="close doors before starting." xml:space="preserve">
-    <value>도어 닫은 후 시작</value>
   </data>
   <data name="wait for the current operation to finish." xml:space="preserve">
     <value>동작 중</value>
@@ -3387,7 +3385,7 @@
   <data name="save inspection settings" xml:space="preserve"><value>검사 조건 저장</value></data>
   <data name="select an image" xml:space="preserve"><value>이미지 선택</value></data>
   <data name="barcode not read" xml:space="preserve"><value>바코드 미인식</value></data>
-  <data name="placement ipm delay (s)" xml:space="preserve"><value>안착 IPM 동작 후 대기 (s)</value></data>
+  <data name="placement ipm delay (s)" xml:space="preserve"><value>안착 IPM 하강 후 대기 (s)</value></data>
   <data name="transfer &amp; placement" xml:space="preserve"><value>이송 안착</value></data>
   <data name="fastening z feed" xml:space="preserve"><value>체결 Z 이동</value></data>
   <data name="stop z feed when fastening completes" xml:space="preserve"><value>체결 완료 시 Z 이동 정지</value></data>
@@ -3409,6 +3407,7 @@
   <data name="start ipm pre-tightening after head down" xml:space="preserve"><value>IPM 가체결 시 헤드 하강 후 시작</value></data>
   <data name="keep pickup head up during ipm pre-tightening" xml:space="preserve"><value>IPM 가체결 시 픽업 헤드 상승 유지</value></data>
   <data name="start ipm pre-tightening at start z" xml:space="preserve"><value>IPM 가체결 시작 Z 도착 후 체결</value></data>
+  <data name="continue after ipm pre-tightening ng and judge by final tightening only" xml:space="preserve"><value>IPM 가체결 NG 시에도 본체결 진행 (본체결로만 판정)</value></data>
   <data name="lower the head at final z for ipm final tightening" xml:space="preserve"><value>IPM 본체결 시 최종 Z 도착 후 헤드 하강</value></data>
   <data name="start → start z + descent distance → cylinder down" xml:space="preserve"><value>START → 시작 Z + 하강 거리 → 실린더 하강</value></data>
   <data name="ipm final tightening ended before cylinder actuation." xml:space="preserve"><value>헤드 하강 명령 전 IPM 본체결 종료</value></data>
@@ -3532,6 +3531,7 @@
   <data name="set camera resolution" xml:space="preserve"><value>설정 → 카메라 · LVDT · 조명에서 카메라 해상도를 입력하세요</value></data>
   <data name="enter a positive camera resolution" xml:space="preserve"><value>해상도는 0보다 큰 값 입력</value></data>
   <data name="exclude fiducial from ng" xml:space="preserve"><value>피듀셜 실패 NG 제외</value></data>
+  <data name="skip 2d bolt photos" xml:space="preserve"><value>볼트 2D 촬영 생략</value></data>
   <data name="failed · alignment not applied" xml:space="preserve"><value>실패 · 보정 미적용</value></data>
   <data name="keep the failure record; exclude it only from the pcb ng result" xml:space="preserve"><value>실패 기록은 남기고 PCB NG 판정에서만 제외</value></data>
   <data name="applied" xml:space="preserve"><value>적용됨</value></data>

@@ -615,10 +615,12 @@ public sealed class UiBindingTests
                 await Dispatcher.Yield(DispatcherPriority.DataBind);
                 var start = (CheckBox)settingsView.FindName("PickupPreliminaryStartAfterHeadDownInput");
                 var keepHeadUp = (CheckBox)settingsView.FindName("PickupPreliminaryKeepHeadUpInput");
+                var finalOnly = (CheckBox)settingsView.FindName("PickupFinalResultOnlyInput");
                 var cylinderPress = (CheckBox)settingsView.FindName("PickupFinalCylinderPressInput");
                 var stopZ = (CheckBox)settingsView.FindName("StopZFeedOnCompletionInput");
                 Assert.Equal(!startAfterHeadDown, start.IsChecked);
                 Assert.Equal(!startAfterHeadDown, keepHeadUp.IsChecked);
+                Assert.Equal(!startAfterHeadDown, finalOnly.IsChecked);
                 Assert.Equal(!startAfterHeadDown, cylinderPress.IsChecked);
                 Assert.Equal(startAfterHeadDown, stopZ.IsChecked);
                 keepHeadUp.SetCurrentValue(CheckBox.IsCheckedProperty, startAfterHeadDown);
@@ -626,6 +628,7 @@ public sealed class UiBindingTests
                 Assert.Equal(UiText.Get(startAfterHeadDown ? "Start IPM pre-tightening at start Z"
                     : "Start IPM pre-tightening after head down"), start.Content);
                 start.SetCurrentValue(CheckBox.IsCheckedProperty, startAfterHeadDown);
+                finalOnly.SetCurrentValue(CheckBox.IsCheckedProperty, startAfterHeadDown);
                 cylinderPress.SetCurrentValue(CheckBox.IsCheckedProperty, startAfterHeadDown);
                 stopZ.SetCurrentValue(CheckBox.IsCheckedProperty, !startAfterHeadDown);
                 var saveButton = (Button)settingsView.FindName("SaveSettingsButton");
@@ -634,6 +637,7 @@ public sealed class UiBindingTests
                 var saved = services.GetRequiredService<MachineStore>().LoadSettings().Get<BoltFasteningSettings>();
                 Assert.Equal(startAfterHeadDown, saved.PickupPreliminaryStartAfterHeadDown);
                 Assert.Equal(startAfterHeadDown, saved.PickupPreliminaryKeepHeadUp);
+                Assert.Equal(startAfterHeadDown, saved.PickupFinalResultOnly);
                 Assert.Equal(startAfterHeadDown, saved.PickupFinalCylinderPress);
                 Assert.Equal(!startAfterHeadDown, saved.StopZFeedOnCompletion);
                 settingsView = new SettingsView { DataContext = settingsModel };

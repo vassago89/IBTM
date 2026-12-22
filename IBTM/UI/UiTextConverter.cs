@@ -2,6 +2,8 @@ using System;
 using System.Globalization;
 using System.Windows.Data;
 using IBTM.Core;
+using IBTM.Device;
+using IBTM.Hantas;
 
 namespace IBTM.UI;
 
@@ -11,6 +13,8 @@ public sealed class UiTextConverter : IValueConverter
     {
         return value switch
         {
+            ushort code when parameter is AdcStatusRegister.Alarm =>
+                code == 0 ? UiText.Get("None") : AdcControllerError.Describe(code),
             Exception exception => UiText.Get(exception),
             Enum enumValue => UiText.Get(enumValue),
             string text => UiText.Get(text),

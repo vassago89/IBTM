@@ -14,6 +14,7 @@ public sealed class InspectionGantrySettings : Setting
     public MotionSettings Motion { get; set; }
     public bool ExcludeDataMatrixFromNg { get; set; }
     public bool ExcludeFiducialFromNg { get; set; }
+    public bool SkipBoltPhotos { get; set; }
 
     public double? CameraResolution
     {

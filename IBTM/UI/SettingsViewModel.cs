@@ -196,8 +196,10 @@ public partial class SettingsViewModel : ObservableObject
                     validationError = backupError;
                 else if (Settings.Lighting.InspectionChannel is < 1 or > 9)
                     validationError = UiText.Get("Inspection light channel must be from 1 to 9.");
+                else if (Settings.Hantas.PickupPreliminaryTimeoutMilliseconds <= 0)
+                    validationError = UiText.Get("IPM pre-tightening timeout must be greater than 0 s.");
                 else if (Settings.Hantas.FasteningTimeoutMilliseconds <= 0)
-                    validationError = UiText.Get("Fastening timeout must be greater than 0 s.");
+                    validationError = UiText.Get("Final tightening timeout must be greater than 0 s.");
                 else if (Settings.Hantas.ResponseTimeoutMilliseconds <= 0)
                     validationError = UiText.Get("ADC readiness query timeout base must be greater than 0 s.");
                 else if (Settings.Hantas.StatusPollMilliseconds <= 0)

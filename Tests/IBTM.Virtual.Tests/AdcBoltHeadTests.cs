@@ -1073,16 +1073,23 @@ public sealed class AdcBoltHeadTests
     [Theory]
     [InlineData(0, AdcEventStatus.FasteningOk)]
     [InlineData(1, AdcEventStatus.DirectionChanged)]
-    public async Task RunOffCannotTurnAnOldOrIncompleteResultIntoSuccess(ushort eventCount, AdcEventStatus status)
+    [InlineData(0, AdcEventStatus.FasteningOk, 300)]
+    public async Task RunOffCannotTurnAnOldOrIncompleteResultIntoSuccess(ushort eventCount, AdcEventStatus status, ushort alarm = 0)
     {
         using var bus = new AdcControllerStub();
         var result = AdcFasteningResult.FromRegisters([eventCount, 250, 1, 100, 80, 1000, 0, 0, 0, 1, 0, 0, (ushort)status, 0]);
         bus.ResultReplies.Enqueue(result);
         var (io, head) = Create(bus);
         await head.SelectPresetAsync(1);
+        head.Monitor.Sampled += sample =>
+        {
+            if (sample.Status is { Running: true })
+                bus.CurrentAlarm = alarm;
+        };
         var completed = await head.TightenAsync();
         Assert.False(completed.Success);
         Assert.Null(completed.Controller);
+        Assert.Equal(alarm == 300, completed.IsFasteningTimeout);
         Assert.Contains("no new completed fastening result", completed.Error);
         Assert.Equal(1, bus.EventReads);
         Assert.Equal(1, bus.ResultReads);
@@ -1242,16 +1249,22 @@ public sealed class AdcBoltHeadTests
     }
 
     [Theory]
-    [InlineData(-1)]
-    [InlineData(0)]
-    public async Task InvalidFasteningTimeoutCannotStartMotor(int milliseconds)
+    [InlineData(BoltFasteningStage.Preliminary, 0, 1000)]
+    [InlineData(BoltFasteningStage.Final, 1000, -1)]
+    [InlineData(BoltFasteningStage.Single, 1000, 0)]
+    public async Task InvalidFasteningTimeoutCannotStartMotor(
+        BoltFasteningStage stage, int preliminaryTimeout, int finalTimeout)
     {
         using var bus = new AdcControllerStub { SuppressCompletion = true };
-        var (io, head) = Create(bus, new() { FasteningTimeoutMilliseconds = milliseconds });
+        var (io, head) = Create(bus, new()
+        {
+            PickupPreliminaryTimeoutMilliseconds = preliminaryTimeout,
+            FasteningTimeoutMilliseconds = finalTimeout,
+        });
         await head.SelectPresetAsync(1);
         using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(1));
 
-        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => head.TightenAsync(stop.Token));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => head.TightenAsync(stop.Token, stage: stage));
 
         Assert.Equal(0, bus.StartWrites);
         Assert.Equal(0, bus.EventReads);
@@ -1449,6 +1462,7 @@ public sealed class AdcBoltHeadTests
         await head.SelectPresetAsync(1);
         var ng = await head.TightenAsync();
         Assert.False(ng.Success);
+        Assert.False(ng.IsFasteningTimeout);
         Assert.Equal((ushort)125, ng.Controller!.ErrorCode);
         Assert.Equal(0, bus.ResetWrites);
         var edges = new List<(bool On, long Time)>();
@@ -1487,6 +1501,7 @@ public sealed class AdcBoltHeadTests
         var result = await cycle.WaitAsync(TimeSpan.FromSeconds(2));
         Assert.False(result.Success);
         Assert.False(io.GetOutput(OutputIo.PickupBoltStart));
+        Assert.False(result.IsFasteningTimeout);
         Assert.Contains("125", result.Error);
         Assert.Equal((ushort)125, head.Monitor.Sample?.Status!.Alarm);
         Assert.Equal(0, bus.ResultReads);

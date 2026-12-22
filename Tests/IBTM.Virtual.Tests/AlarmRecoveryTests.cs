@@ -9,6 +9,7 @@ using IBTM.BackupPlate;
 using IBTM.Conveyor;
 using IBTM.Core;
 using IBTM.Device;
+using IBTM.Hantas;
 using IBTM.Inspection;
 using IBTM.NgConveyor;
 using IBTM.Storage;
@@ -710,12 +711,16 @@ public sealed class AlarmRecoveryTests
             Assert.True(view.IsSettingsEditAllowed);
 
             motion.HorizontalSpeed = speed;
-            var fasteningTimeout = view.Settings.Hantas.FasteningTimeoutMilliseconds;
+            view.Settings.Hantas.PickupPreliminaryTimeoutMilliseconds = 0;
+            await view.SaveSettingsCommand.ExecuteAsync(null);
+            Assert.Contains(UiText.Get("IPM pre-tightening timeout must be greater than 0 s."), view.DatabaseMessage);
+            VirtualTestSupport.AssertNoSavedConfiguration(services.GetRequiredService<MachineStore>());
+            view.Settings.Hantas.PickupPreliminaryTimeoutMilliseconds = 2_500;
             view.Settings.Hantas.FasteningTimeoutMilliseconds = -1;
             await view.SaveSettingsCommand.ExecuteAsync(null);
-            Assert.Contains(UiText.Get("Fastening timeout must be greater than 0 s."), view.DatabaseMessage);
+            Assert.Contains(UiText.Get("Final tightening timeout must be greater than 0 s."), view.DatabaseMessage);
             VirtualTestSupport.AssertNoSavedConfiguration(services.GetRequiredService<MachineStore>());
-            view.Settings.Hantas.FasteningTimeoutMilliseconds = fasteningTimeout;
+            view.Settings.Hantas.FasteningTimeoutMilliseconds = 8_000;
             var responseTimeout = view.Settings.Hantas.ResponseTimeoutMilliseconds;
             view.Settings.Hantas.ResponseTimeoutMilliseconds = -1;
             await view.SaveSettingsCommand.ExecuteAsync(null);
@@ -731,6 +736,9 @@ public sealed class AlarmRecoveryTests
                     .Get<AlphaMotionSettings>()
                     .ControllerNumber);
             var saved = services.GetRequiredService<MachineStore>().LoadSettings();
+            var hantas = saved.Get<HantasSettings>();
+            Assert.Equal(2_500, hantas.PickupPreliminaryTimeoutMilliseconds);
+            Assert.Equal(8_000, hantas.FasteningTimeoutMilliseconds);
             Assert.Equal(63, saved.Get<PcbPlacementStationHardwareSettings>().Inputs[InputIo.PcbPlacementStopperUp]);
             Assert.Equal(originalInput, runningInputs[InputIo.PcbPlacementStopperUp]);
             var savedOutput = saved.Get<PcbPlacementStationHardwareSettings>().Outputs[OutputIo.PcbPlacementStopperUp];

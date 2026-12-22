@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Controls;
 
@@ -5,13 +6,13 @@ namespace IBTM.UI;
 
 public partial class MachineDiagramView : UserControl
 {
-    public static readonly DependencyProperty ShowStartCheckProperty;
+    public static readonly DependencyProperty StartChecksProperty;
     public static readonly DependencyProperty SelectedReviewBoltProperty;
 
     static MachineDiagramView()
     {
-        ShowStartCheckProperty = DependencyProperty.Register(
-            nameof(ShowStartCheck), typeof(bool), typeof(MachineDiagramView), new PropertyMetadata(false));
+        StartChecksProperty = DependencyProperty.Register(
+            nameof(StartChecks), typeof(IReadOnlyDictionary<StartArea, StartCheckState>), typeof(MachineDiagramView));
         SelectedReviewBoltProperty = DependencyProperty.Register(
             nameof(SelectedReviewBolt), typeof(FasteningResumeRow), typeof(MachineDiagramView));
     }
@@ -21,10 +22,10 @@ public partial class MachineDiagramView : UserControl
         InitializeComponent();
     }
 
-    public bool ShowStartCheck
+    public IReadOnlyDictionary<StartArea, StartCheckState>? StartChecks
     {
-        get => (bool)GetValue(ShowStartCheckProperty);
-        set => SetValue(ShowStartCheckProperty, value);
+        get => (IReadOnlyDictionary<StartArea, StartCheckState>?)GetValue(StartChecksProperty);
+        set => SetValue(StartChecksProperty, value);
     }
 
     public FasteningResumeRow? SelectedReviewBolt

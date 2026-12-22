@@ -720,6 +720,103 @@ public sealed class BoltFasteningTests
     }
 
     [Theory]
+    [InlineData(false, false, false)]
+    [InlineData(true, false, true)]
+    [InlineData(true, true, false)]
+    [InlineData(true, false, false, 300)]
+    [InlineData(true, false, false, 300, true)]
+    [InlineData(true, false, false, 0, true)]
+    [InlineData(false, false, false, 0, true)]
+    public async Task PickupPreliminaryNgUsesFinalVerdictOnlyWhenEnabled(
+        bool finalOnly, bool resume, bool finalNg, ushort error = 0, bool keepRunning = false)
+    {
+        var settings = new BoltFasteningSettings
+        {
+            PickupFinalResultOnly = finalOnly, PickupPreliminaryZ = 12, SafeZ = 3,
+            PickupPreliminaryKeepHeadUp = keepRunning, PickupPreliminaryStartAfterHeadDown = keepRunning,
+            PickupHead = new() { FasteningZ = 10 }, MonitorTorqueCurves = false,
+            Motion = new() { HorizontalSpeed = 20_000, ZSpeed = 20_000 },
+        };
+        var io = new VirtualIoService(Outputs(new BoltFasteningHardwareSettings(), new BoltFasteningStationHardwareSettings()), new());
+        io.Initialize();
+        using var motion = new VirtualMotionService(settings.Motion, new());
+        motion.Initialize();
+        await HomeAsync(motion, 20_000);
+        using var bus = new AdcControllerStub
+        {
+            ResultStatus = error == 0 ? AdcEventStatus.FasteningNg : AdcEventStatus.Error,
+            ResultError = error,
+        };
+        SimulatePickupContact(bus, io);
+        var connection = new HantasSettings { PickupPreliminaryTimeoutMilliseconds = 1_000 };
+        var head = CreateAdcHead(bus, io, FasteningHead.Pickup, connection, 1, "Pickup", 115200);
+        var bolt = Bolt(1, FasteningHead.Pickup, 10, 20);
+        var work = VirtualTestSupport.CreateFasteningBackup(io);
+        var units = new UnitSettings { ShootingBoltFeeder = false };
+        var station = new BoltFasteningStation(head, head, io, motion, new(motion), settings, work,
+            new RecipeManager(OpenMachineStore(), new()) { Current = { Pcb = new() { BoltPoints = [bolt] } } },
+            units, new BoltFeederUnit(io, new(), units));
+        io.SetInput(InputIo.BoltFasteningHeatSink1Present, true);
+        await work.SeatAsync(CancellationToken.None);
+        io.SetInput(InputIo.PickupHeadVacuumDetected, true);
+        if (keepRunning)
+        {
+            // With the head held up, the drive stays in RUN until alarm 300 or the application's deadline.
+            bolt.PreliminaryFeedDistance = 1;
+            bolt.PreliminaryFeedSeconds = 0.15;
+            motion.PositionChanged += (x, y, z) =>
+            {
+                if (z >= settings.PickupPreliminaryZ + bolt.PreliminaryFeedDistance)
+                    bus.CurrentAlarm = error;
+            };
+        }
+        io.OutputChanged += (output, on) =>
+        {
+            if (output == OutputIo.PickupHeadVacuumPump && !on)
+                io.SetInput(InputIo.PickupHeadVacuumDetected, false);
+        };
+        var assembly = work.GetAssembly(bolt.HeatSink);
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        await station.RunAsync(stop.Token, selectedBolts: [bolt.Id], resultReceived: (_, result) =>
+        {
+            if (result.Stage != BoltFasteningStage.Preliminary)
+                return;
+            Assert.False(result.Success);
+            Assert.Equal(keepRunning, result.Controller is null);
+            Assert.Equal(keepRunning || error == 300, result.IsFasteningTimeout);
+            Assert.Equal(finalOnly, result.IsPreliminaryNgExcluded);
+            Assert.Equal(!finalOnly, result.IsComplete);
+            Assert.Equal(finalOnly ? AssemblyResult.Pending : AssemblyResult.Ng, assembly.FasteningResult);
+            bus.SuppressCompletion = false;
+            bus.ResultError = 0;
+            if (keepRunning && error == 0)
+                Assert.Contains("timed out after 1000 ms", result.Error);
+            bus.ResultStatus = finalNg ? AdcEventStatus.FasteningNg : AdcEventStatus.FasteningOk;
+            if (resume)
+                stop.Cancel();
+        });
+        if (resume)
+        {
+            Assert.False(station.IsFasteningRecorded);
+            Assert.Equal("Final tightening pending",
+                new FasteningResumeRow(bolt.Id, "IPM 1", bolt.HeatSink, bolt.Head, assembly.PickupBoltResults[bolt.Id]).Status);
+            using var restart = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            await station.RunAsync(restart.Token, selectedBolts: [bolt.Id]);
+        }
+        var completed = assembly.PickupBoltResults[bolt.Id];
+        Assert.True(work.Completed);
+        Assert.True(completed.IsComplete);
+        Assert.Equal(finalOnly ? 2 : 1, bus.StartWrites);
+        Assert.Equal(finalOnly ? BoltFasteningStage.Final : BoltFasteningStage.Preliminary, completed.Stage);
+        Assert.Equal(finalOnly && !finalNg ? AssemblyResult.Ok : AssemblyResult.Ng, assembly.FasteningResult);
+        if (finalOnly)
+        {
+            Assert.False(completed.PreliminaryResult!.Success);
+            Assert.Equal(finalNg, completed.IsNg);
+        }
+    }
+
+    [Theory]
     [InlineData(false, false, false, true)]
     [InlineData(true, false, false, true)]
     [InlineData(false, true, false, false)]
@@ -2012,7 +2109,7 @@ public sealed class BoltFasteningTests
         var pickup = CreateAdcHead(pickupBus, io, FasteningHead.Pickup, new(), 1, "Virtual", 115200);
         using var bus = new AdcControllerStub { SuppressCompletion = true };
         IBoltHead head = CreateAdcHead(bus, io, FasteningHead.Shooting,
-            new HantasSettings { FasteningTimeoutMilliseconds = 100 }, 1, "Virtual", 115200);
+            new HantasSettings { FasteningTimeoutMilliseconds = 1_000 }, 1, "Virtual", 115200);
         var units = new UnitSettings();
         var work = VirtualTestSupport.CreateFasteningBackup(io);
         Assert.Null(work.LastCycleSeconds);
@@ -2038,23 +2135,28 @@ public sealed class BoltFasteningTests
                 io.SetInput(InputIo.ShootingHeadVacuumDetected, true);
             }
         };
+        // START precedes descent. Only the second bolt finishes after the head reaches the work.
+        io.InputChanged += (input, on) =>
+        {
+            if (input == InputIo.ShootingHeadDown && on && bus.StartWrites == 2)
+                bus.SuppressCompletion = false;
+        };
         assembly.ResultsChanged += updated =>
         {
-            if (updated.ShootingBoltResults.ContainsKey(VirtualTestSupport.BoltId(1)))
+            if (!raisedAfterTimeout && updated.ShootingBoltResults.ContainsKey(VirtualTestSupport.BoltId(1)))
             {
                 Assert.False(io.GetOutput(OutputIo.ShootingBoltStart));
                 Assert.False(bus.Running);
                 Assert.Equal(StationCylinderState.Up, station.ShootingHeadPosition);
                 Assert.Equal(settings.SafeZ, motion.Position.Z);
                 raisedAfterTimeout = true;
-                bus.SuppressCompletion = false;
             }
         };
-        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(8));
         var run = station.RunAsync(stop.Token);
         try
         {
-            Assert.True(await WaitUntilAsync(() => work.Completed || run.IsCompleted, TimeSpan.FromSeconds(4)));
+            Assert.True(await WaitUntilAsync(() => work.Completed || run.IsCompleted, TimeSpan.FromSeconds(7)));
             Assert.True(work.Completed, run.Exception?.ToString());
             Assert.True(work.LastCycleSeconds > 0);
             Assert.True(raisedAfterTimeout);
@@ -2063,11 +2165,12 @@ public sealed class BoltFasteningTests
             Assert.False(failed.Success);
             Assert.Null(failed.Torque);
             Assert.Null(failed.Controller);
-            Assert.Contains("timed out", failed.Error);
+            Assert.Contains("timed out after 1000 ms", failed.Error);
             Assert.NotNull(failed.RecordedAt);
             Assert.True(assembly.ShootingBoltResults[VirtualTestSupport.BoltId(2)].Success);
             Assert.Equal(AssemblyResult.Ng, assembly.FasteningResult);
             Assert.Equal(StationCylinderState.Up, station.ShootingHeadPosition);
+            Assert.Equal(0, motion.Position.Z);
         }
         finally
         {

@@ -252,7 +252,7 @@
                             </ScrollViewer>
                         </DockPanel>
                     </Border>
-                    <ui:MachineDiagramView Grid.Row="1" ShowStartCheck="True">
+                    <ui:MachineDiagramView Grid.Row="1" StartChecks="{Binding Machine.StartChecks}">
                         <ui:MachineDiagramView.Style>
                             <Style TargetType="ui:MachineDiagramView">
                                 <Style.Triggers>

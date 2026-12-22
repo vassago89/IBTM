@@ -397,6 +397,7 @@ public sealed class TeachingTests
 
             var barcodePoint = teaching.FilteredPoints.Single(point => point.Position.Target == TeachingTarget.DataMatrix);
             teaching.SelectedPoint = barcodePoint;
+            Assert.False(teaching.RecordInspectionPositionCommand.CanExecute(null));
             await teaching.TeachCurrentPositionCommand.ExecuteAsync(null);
             Assert.Null(teaching.CameraError);
             Assert.Equal((2d, 3.5d), (barcodePoint.Coordinates!.X, barcodePoint.Coordinates.Y));
@@ -407,16 +408,36 @@ public sealed class TeachingTests
             Assert.Null(teaching.SaveError);
             Assert.Equal((3d, 4d), (motion.Position.X, motion.Position.Y));
 
+            var barcodeImage = RecordedImage(teaching)!;
+            var region = barcodeImage.Metadata.Region;
+            var store = services.GetRequiredService<MachineStore>();
+            var photo = store.LoadRecipeImage(teaching.Recipes.Current.Name, barcodeImage.Metadata.Number);
+            camera.SourceImage = FiducialTests.CircleImage((120, 90, 14));
+            await WaitUntilAsync(() => teaching.RecordInspectionPositionCommand.CanExecute(null));
+            await teaching.RecordInspectionPositionCommand.ExecuteAsync(null);
+            Assert.Null(teaching.SaveError);
+            Assert.Equal((1d, 3d), (barcodePoint.Coordinates.X, barcodePoint.Coordinates.Y));
+            Assert.Equal((3d, 4d), (motion.Position.X, motion.Position.Y));
+            Assert.Same(barcodeImage, RecordedImage(teaching));
+            camera.SourceImage = FiducialTests.CircleImage((110, 95, 14));
+            await WaitUntilAsync(() => teaching.IsMoveToPointAllowed);
+            await teaching.MoveToPointCommand.ExecuteAsync(null);
+            Assert.Equal((2d, 3.5d), (motion.Position.X, motion.Position.Y));
+
             teaching.SelectedPoint = boltPoint;
             await teaching.Inspection.MoveToAsync(new() { X = 18, Y = 27.5 });
-            await WaitUntilAsync(() => teaching.IsRecordInspectionBoltPositionAllowed);
-            await teaching.RecordInspectionBoltPositionCommand.ExecuteAsync(null);
+            await WaitUntilAsync(() => teaching.IsRecordInspectionPositionAllowed);
+            await teaching.RecordInspectionPositionCommand.ExecuteAsync(null);
             Assert.Null(teaching.SaveError);
             fiducials.First.MaximumShapeError = 0.1;
             fiducials.Second.MaximumShapeError = 0.5;
             await teaching.SaveCommand.ExecuteAsync(null);
             Assert.Null(teaching.SaveError);
-            var savedRecipe = services.GetRequiredService<MachineStore>().LoadRecipe(teaching.Recipes.Current.Name);
+            var savedRecipe = store.LoadRecipe(teaching.Recipes.Current.Name);
+            var barcode = savedRecipe.FindInspectionImage(HeatSinkSlot.HeatSink1, null)!;
+            Assert.Equal((1d, 3d), (barcode.Center!.X, barcode.Center.Y));
+            Assert.Equal(region, barcode.Region);
+            Assert.Equal(photo, store.LoadRecipeImage(savedRecipe.Name, barcode.Number));
             Assert.Equal(0.1, savedRecipe.BoltInspection.Fiducials1.First.MaximumShapeError);
             Assert.Equal(0.5, savedRecipe.BoltInspection.Fiducials1.Second.MaximumShapeError);
             var stored = savedRecipe.Pcb.BoltPoints.Single(point => point.Id == bolt.Id);
@@ -468,8 +489,8 @@ public sealed class TeachingTests
             Assert.Null(teaching.SaveError);
             camera.SourceImage = FiducialTests.CircleImage();
             teaching.SelectedPoint = boltPoint;
-            await WaitUntilAsync(() => teaching.IsRecordInspectionBoltPositionAllowed);
-            await teaching.RecordInspectionBoltPositionCommand.ExecuteAsync(null);
+            await WaitUntilAsync(() => teaching.IsRecordInspectionPositionAllowed);
+            await teaching.RecordInspectionPositionCommand.ExecuteAsync(null);
             Assert.NotNull(teaching.SaveError);
             Assert.Equal((stored.X, stored.Y), (bolt.X, bolt.Y));
             teaching.SelectedPcb = HeatSinkSlot.HeatSink2;
@@ -1786,6 +1807,62 @@ public sealed class TeachingTests
             await teaching.ToggleLiveViewCommand.ExecuteAsync(null);
             teaching.SelectedTeachingUnit = HardwareArea.BoltFastening;
             await WaitUntilAsync(() => !teaching.Inspection.IsLiveView);
+        }
+        finally
+        {
+            await teaching.ShutdownAsync();
+            await machine.ShutdownAsync();
+        }
+    }
+
+    [Fact]
+    public async Task LiveDataMatrixInspectionReadsDisplayedFrameWithoutMovingOrSaving()
+    {
+        var settings = FlowSettings();
+        settings.Units = EnableOnly(MachineUnit.Inspection);
+        await using var services = CreateServices(settings);
+        var machine = services.GetRequiredService<MachineController>();
+        var teaching = services.GetRequiredService<TeachingViewModel>();
+        var camera = services.GetRequiredService<VirtualCamera>();
+        var motion = services.GetRequiredKeyedService<VirtualMotionService>(MotionGroup.InspectionGantry);
+        var recipe = teaching.Recipes.Current;
+        recipe.CarrierImages = [new()
+        {
+            Number = 1, IsBarcode = true, HeatSink = HeatSinkSlot.HeatSink1,
+            Center = new() { X = 10, Y = 17 }, Region = new(180, 40, 80, 80),
+        }];
+        camera.SourceImage = VirtualImageFactory.CreateInspection((10, 17, 0), [],
+            [new(new() { X = 13, Y = 15 }, 4, 4, "PCB-000123")]);
+        await machine.InitializeAsync();
+        await machine.HomeAsync(CancellationToken.None);
+        teaching.Activate();
+        try
+        {
+            teaching.SelectedPoint = teaching.FilteredPoints.Single(point => point.Position.Target == TeachingTarget.DataMatrix);
+            var original = JsonSerializer.Serialize(recipe);
+            var position = motion.Position;
+            Assert.False(teaching.InspectDataMatrixCommand.CanExecute(null));
+            await teaching.ToggleLiveViewCommand.ExecuteAsync(null);
+            await WaitUntilAsync(() => teaching.InspectDataMatrixCommand.CanExecute(null));
+            Assert.Equal(new System.Windows.Rect(180, 40, 80, 80), teaching.LiveDataMatrixRegion);
+            camera.SourceImage = VirtualImageFactory.CreateInspection((0, 0, 0), [], []);
+            await teaching.InspectDataMatrixCommand.ExecuteAsync(null);
+            Assert.Null(teaching.InspectionTestError);
+            Assert.Equal("PCB-000123", teaching.DataMatrixTestResult);
+            Assert.True(camera.IsLiveView);
+
+            teaching.SelectedPcb = HeatSinkSlot.HeatSink2;
+            Assert.Null(teaching.DataMatrixTestResult);
+            Assert.Equal(new System.Windows.Rect(130, 90, 60, 60), teaching.LiveDataMatrixRegion);
+            await teaching.InspectDataMatrixCommand.ExecuteAsync(null);
+            Assert.Equal(string.Empty, teaching.DataMatrixTestResult);
+            Assert.Null(teaching.InspectionTestError);
+            Assert.True(camera.IsLiveView);
+            Assert.Equal(position, motion.Position);
+            Assert.Equal(original, JsonSerializer.Serialize(recipe));
+            await teaching.ToggleLiveViewCommand.ExecuteAsync(null);
+            Assert.False(teaching.InspectDataMatrixCommand.CanExecute(null));
+            Assert.Null(teaching.DataMatrixTestResult);
         }
         finally
         {

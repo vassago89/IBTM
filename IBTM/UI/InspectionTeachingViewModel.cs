@@ -209,8 +209,7 @@ public partial class InspectionTeachingViewModel : ObservableObject
                 Message = UiText.Get("No reference image");
             if (loaded?.Image is { } image)
             {
-                var region = !point.IsDataMatrix ? null : point.Metadata!.Region ?? PixelRegion.CenteredSquare(image.PixelWidth, image.PixelHeight,
-                    Math.Min(image.PixelWidth, image.PixelHeight) / 4);
+                var region = point.IsDataMatrix ? point.GetDataMatrixRegion(image) : null;
                 try
                 {
                     Preview.SetSavedImage(image, region);

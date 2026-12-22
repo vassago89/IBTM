@@ -134,10 +134,11 @@
                             </WrapPanel>
 
                             <TextBlock Text="{ui:Text 'CONTROLLER / LAST RESULT'}" Style="{StaticResource SectionHeaderStyle}"/>
-                            <TextBlock Margin="0,10,0,0" FontFamily="Cascadia Mono, Consolas">
-                                <Run Text="{ui:Text '  Preset '}"/><Run Text="{Binding Bus.Monitor.LastEvent.Result.Preset, TargetNullValue=—, FallbackValue=—}"/>
-                                <Run Text=" · "/><Run Text="{Binding Bus.Monitor.LastEvent.Result.Status, Converter={StaticResource UiTextConverter}, TargetNullValue=—, FallbackValue=—}"/>
-                                <LineBreak/><Run Text="{ui:Text 'Alarm '}"/><Run Text="{Binding Bus.Monitor.LastEvent.Result.Error, TargetNullValue=—, FallbackValue=—}"/>
+                            <TextBlock Margin="0,10,0,0" TextWrapping="Wrap">
+                                <Run Text="{ui:Text 'Current Preset'}"/> <Run Text="{Binding Bus.Monitor.Sample.Status.Preset, Mode=OneWay, TargetNullValue=—, FallbackValue=—}"/>
+                                <Run Text=" · RUN "/><Run Text="{Binding Bus.Monitor.Sample.Status.Running, Mode=OneWay, Converter={StaticResource SignalTextConverter}, FallbackValue=—}"/>
+                                <LineBreak/><Run Text="{ui:Text 'Current Alarm'}"/>
+                                <Run Text="{Binding Bus.Monitor.Sample.Status.Alarm, Mode=OneWay, Converter={StaticResource UiTextConverter}, ConverterParameter={x:Static device:AdcStatusRegister.Alarm}, TargetNullValue=—, FallbackValue=—}"/>
                             </TextBlock>
                             <ScrollViewer MaxHeight="96" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                                 <StackPanel>

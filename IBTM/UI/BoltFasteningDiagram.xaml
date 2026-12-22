@@ -6,6 +6,7 @@
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     xmlns:ui="clr-namespace:IBTM.UI" xmlns:app="clr-namespace:IBTM"
     xmlns:core="clr-namespace:IBTM.Core;assembly=IBTM.Core"
+    xmlns:device="clr-namespace:IBTM.Device;assembly=IBTM.Device"
     mc:Ignorable="d"
     d:DataContext="{d:DesignInstance Type=ui:OperationViewModel, IsDesignTimeCreatable=False}"
     Width="408"
@@ -30,6 +31,11 @@
                 </Trigger>
             </Style.Triggers>
         </Style>
+        <Style x:Key="AdcResultStyle" TargetType="TextBlock" BasedOn="{StaticResource ResultValueStyle}">
+            <Setter Property="FontSize" Value="14"/>
+            <Setter Property="TextAlignment" Value="Center"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
         <Style x:Key="AdcAlarmStateStyle" TargetType="TextBlock">
             <Setter Property="Foreground" Value="{StaticResource AccentRedBrush}"/>
             <Setter Property="FontSize" Value="14"/>
@@ -37,10 +43,10 @@
             <Setter Property="TextAlignment" Value="Center"/>
             <Setter Property="VerticalAlignment" Value="Center"/>
             <Style.Triggers>
-                <Trigger Property="Tag"><Trigger.Value><sys:UInt16>0</sys:UInt16></Trigger.Value>
+                <Trigger Property="Text" Value="0">
                     <Setter Property="Foreground" Value="{StaticResource TextMutedBrush}"/>
                 </Trigger>
-                <Trigger Property="Tag" Value="{x:Null}">
+                <Trigger Property="Text" Value="—">
                     <Setter Property="Foreground" Value="{StaticResource AccentAmberBrush}"/>
                 </Trigger>
             </Style.Triggers>
@@ -132,9 +138,9 @@
                     </Style>
                 </Grid.Resources>
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="98"/>
-                    <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="68"/>
+                    <ColumnDefinition Width="54"/>
+                    <ColumnDefinition Width="74"/>
                     <ColumnDefinition Width="*"/>
                 </Grid.ColumnDefinitions>
                 <Grid.RowDefinitions>
@@ -142,23 +148,31 @@
                     <RowDefinition Height="*"/>
                     <RowDefinition Height="*"/>
                 </Grid.RowDefinitions>
-                <TextBlock Text="{ui:Text 'Last result'}" Margin="8,0,0,0" TextAlignment="Left" Foreground="{StaticResource TextMutedBrush}"/>
-                <TextBlock Grid.Column="1" Text="{ui:Text 'Preset'}" Foreground="{StaticResource TextMutedBrush}"/>
-                <TextBlock Grid.Column="2" Text="{ui:Text 'Result'}" Foreground="{StaticResource TextMutedBrush}"/>
-                <TextBlock Grid.Column="3" Text="{ui:Text 'ALARM'}" Foreground="{StaticResource TextMutedBrush}"/>
+                <TextBlock Text="{ui:Text 'Head'}" Margin="8,0,0,0" TextAlignment="Left" Foreground="{StaticResource TextMutedBrush}"/>
+                <TextBlock Grid.Column="1" Text="{ui:Text 'Preset'}" FontSize="13" Foreground="{StaticResource TextMutedBrush}"/>
+                <TextBlock Grid.Column="2" Text="{ui:Text 'Last result'}" FontSize="13" Foreground="{StaticResource TextMutedBrush}"/>
+                <TextBlock Grid.Column="3" Text="{ui:Text 'Current Alarm'}" FontSize="13" Foreground="{StaticResource TextMutedBrush}"/>
                 <TextBlock Grid.Row="1" Text="{ui:Text 'Pickup'}" Margin="8,0,0,0" TextAlignment="Left" FontWeight="SemiBold"/>
-                <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding Fastening.PickupHead.Monitor.LastEvent.Result.Preset, TargetNullValue=—, FallbackValue=—}"/>
-                <TextBlock Grid.Row="1" Grid.Column="2" Text="{Binding Fastening.PickupHead.Monitor.LastEvent.Result.Status, Converter={StaticResource UiTextConverter}, TargetNullValue=—, FallbackValue=—}"/>
-                <TextBlock Grid.Row="1" Grid.Column="3" Text="{Binding Fastening.PickupHead.Monitor.LastEvent.Result.Error, Mode=OneWay, TargetNullValue=—, FallbackValue=—}"
-                    Tag="{Binding Fastening.PickupHead.Monitor.LastEvent.Result.Error}" Style="{StaticResource AdcAlarmStateStyle}"/>
+                <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding Fastening.PickupHead.Monitor.Sample.Status.Preset, TargetNullValue=—, FallbackValue=—}"/>
+                <Viewbox Grid.Row="1" Grid.Column="2" StretchDirection="DownOnly">
+                    <TextBlock Style="{StaticResource AdcResultStyle}" Tag="{Binding LastPickupResult}">
+                        <Run Text="{Binding LastPickupStage, Mode=OneWay, Converter={StaticResource UiTextConverter}, TargetNullValue=''}"/>
+                        <Run Text="{Binding LastPickupResult, Mode=OneWay, Converter={StaticResource UiTextConverter}, TargetNullValue=—}"/>
+                    </TextBlock>
+                </Viewbox>
+                <TextBlock Grid.Row="1" Grid.Column="3" Style="{StaticResource AdcAlarmStateStyle}"
+                    Text="{Binding Fastening.PickupHead.Monitor.Sample.Status.Alarm, TargetNullValue=—, FallbackValue=—}"
+                    ToolTip="{Binding Fastening.PickupHead.Monitor.Sample.Status.Alarm, Converter={StaticResource UiTextConverter}, ConverterParameter={x:Static device:AdcStatusRegister.Alarm}}"/>
                 <TextBlock Grid.Row="2" Text="{ui:Text 'Shooting'}" Margin="8,0,0,0" TextAlignment="Left" FontWeight="SemiBold"/>
-                <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding Fastening.ShootingHead.Monitor.LastEvent.Result.Preset, TargetNullValue=—, FallbackValue=—}"/>
-                <TextBlock Grid.Row="2" Grid.Column="2" Text="{Binding Fastening.ShootingHead.Monitor.LastEvent.Result.Status, Converter={StaticResource UiTextConverter}, TargetNullValue=—, FallbackValue=—}"/>
-                <TextBlock Grid.Row="2" Grid.Column="3" Text="{Binding Fastening.ShootingHead.Monitor.LastEvent.Result.Error, Mode=OneWay, TargetNullValue=—, FallbackValue=—}"
-                    Tag="{Binding Fastening.ShootingHead.Monitor.LastEvent.Result.Error}" Style="{StaticResource AdcAlarmStateStyle}"/>
+                <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding Fastening.ShootingHead.Monitor.Sample.Status.Preset, TargetNullValue=—, FallbackValue=—}"/>
+                <TextBlock Grid.Row="2" Grid.Column="2" Style="{StaticResource AdcResultStyle}" Tag="{Binding LastShootingResult}"
+                    Text="{Binding LastShootingResult, Converter={StaticResource UiTextConverter}, TargetNullValue=—}"/>
+                <TextBlock Grid.Row="2" Grid.Column="3" Style="{StaticResource AdcAlarmStateStyle}"
+                    Text="{Binding Fastening.ShootingHead.Monitor.Sample.Status.Alarm, TargetNullValue=—, FallbackValue=—}"
+                    ToolTip="{Binding Fastening.ShootingHead.Monitor.Sample.Status.Alarm, Converter={StaticResource UiTextConverter}, ConverterParameter={x:Static device:AdcStatusRegister.Alarm}}"/>
             </Grid>
 
-            <Grid Canvas.Left="{x:Static ui:MachineDiagramLayout.HeaderInset}" Canvas.Top="342"
+            <Grid Canvas.Left="{x:Static ui:MachineDiagramLayout.HeaderInset}" Canvas.Top="{x:Static ui:MachineDiagramLayout.PickupFeederTop}"
                 Width="{x:Static ui:MachineDiagramLayout.PlateWidth}" Height="{x:Static ui:MachineDiagramLayout.PickupFeederHeight}">
                 <Border Style="{StaticResource DeviceBodyStyle}"/>
                 <Grid Width="{x:Static ui:MachineDiagramLayout.PickupFeederWidth}" HorizontalAlignment="Left">
@@ -170,7 +184,7 @@
                     <Ellipse Width="20" Height="20" Tag="{Binding Signals.Inputs[PickupFeederBoltDetected].IsOn}"
                         Style="{StaticResource FeederSensorStyle}"/>
                 </Grid>
-                <StackPanel Margin="100,6,10,6" VerticalAlignment="Center">
+                <StackPanel Margin="144,6,4,6" VerticalAlignment="Center">
                     <TextBlock Text="{ui:Text 'Pickup feeder'}" FontSize="15" FontWeight="SemiBold"
                         Foreground="{StaticResource TextPrimaryBrush}"/>
                     <TextBlock FontSize="16" FontWeight="SemiBold" Margin="0,1,0,0">
@@ -428,5 +442,37 @@
                 </Border.Style>
             </Border>
         </Grid>
+        <Canvas Panel.ZIndex="20" IsHitTestVisible="False">
+            <Canvas.Clip>
+                <!-- The pickup tool can extend into the gap on the left while shooting on HS1. -->
+                <RectangleGeometry Rect="-60,180,468,470"/>
+            </Canvas.Clip>
+            <Grid Tag="{Binding PickupHeadMapPosition}" Style="{StaticResource MovingToolStyle}">
+                <Grid.RenderTransform>
+                    <TranslateTransform X="{Binding PickupHeadMapPosition.X, FallbackValue=0}"
+                        Y="{Binding PickupHeadMapPosition.Y, FallbackValue=0}"/>
+                </Grid.RenderTransform>
+                <Border Tag="{Binding Fastening.Motion.IsMoving}" Style="{StaticResource OverheadBodyStyle}"/>
+                <Border Margin="4" Tag="{Binding Fastening.PickupHeadPosition}" Style="{StaticResource ToolLiftStyle}"/>
+                <Border Width="14" Height="3" Background="{StaticResource TextPrimaryBrush}"/>
+                <Ellipse Width="10" Height="10" Fill="{StaticResource AccentGreenBrush}"
+                    Visibility="{Binding Signals.Inputs[PickupHeadVacuumDetected].IsOn, Converter={StaticResource BoolToVis}, FallbackValue=Collapsed}"/>
+                <TextBlock Text="{ui:Text 'Pickup'}" Style="{StaticResource MovingToolLabelStyle}"
+                    VerticalAlignment="Bottom" Margin="-30,0,-30,-19"/>
+            </Grid>
+            <Grid Tag="{Binding ShootingHeadMapPosition}" Style="{StaticResource MovingToolStyle}">
+                <Grid.RenderTransform>
+                    <TranslateTransform X="{Binding ShootingHeadMapPosition.X, FallbackValue=0}"
+                        Y="{Binding ShootingHeadMapPosition.Y, FallbackValue=0}"/>
+                </Grid.RenderTransform>
+                <Border Tag="{Binding Fastening.Motion.IsMoving}" Style="{StaticResource OverheadBodyStyle}"/>
+                <Border Margin="4" Tag="{Binding Fastening.ShootingHeadPosition}" Style="{StaticResource ToolLiftStyle}"/>
+                <Ellipse Width="13" Height="13" Stroke="{StaticResource TextPrimaryBrush}" StrokeThickness="2"/>
+                <Ellipse Width="9" Height="9" Fill="{StaticResource AccentGreenBrush}"
+                    Visibility="{Binding Signals.Inputs[ShootingHeadVacuumDetected].IsOn, Converter={StaticResource BoolToVis}, FallbackValue=Collapsed}"/>
+                <TextBlock Text="{ui:Text 'Shooting'}" Style="{StaticResource MovingToolLabelStyle}"
+                    VerticalAlignment="Top" Margin="-30,-19,-30,0"/>
+            </Grid>
+        </Canvas>
     </Grid>
 </UserControl>

@@ -191,7 +191,7 @@ public partial class TeachingViewModel : ObservableObject
         _images = images;
 
         TeachCurrentPositionCommand = new AsyncRelayCommand(TeachCurrentPositionAsync, () => IsTeachCurrentPositionAllowed);
-        RecordInspectionBoltPositionCommand = new AsyncRelayCommand(RecordInspectionBoltPositionAsync, () => IsRecordInspectionBoltPositionAllowed);
+        RecordInspectionPositionCommand = new AsyncRelayCommand(RecordInspectionPositionAsync, () => IsRecordInspectionPositionAllowed);
         MoveToPointCommand = new AsyncRelayCommand(MoveToPointAsync, () => IsMoveToPointAllowed);
         JogCommand = new AsyncRelayCommand<TeachingDirection>(JogAsync);
         StepCommand = new AsyncRelayCommand<TeachingDirection>(StepAsync);
@@ -200,6 +200,7 @@ public partial class TeachingViewModel : ObservableObject
         MoveToHorizontalZCommand = new AsyncRelayCommand(MoveToHorizontalZAsync, () => IsMoveToHorizontalZAllowed);
 
         ToggleLiveViewCommand = new AsyncRelayCommand(ToggleLiveViewAsync, () => IsToggleLiveViewAllowed);
+        InspectDataMatrixCommand = new AsyncRelayCommand(InspectDataMatrixAsync, () => IsDataMatrixInspectionAllowed);
         RegisterFiducialCommand = new AsyncRelayCommand(RegisterFiducialAsync, () => IsFiducialCaptureAllowed && RecipeEditor.IsSaveAllowed);
         FindFiducialCommand = new AsyncRelayCommand(FindFiducialAsync, () => IsFiducialCaptureAllowed);
         CheckAlignmentCommand = new AsyncRelayCommand(CheckAlignmentAsync, () => IsAlignmentTestAllowed);
@@ -215,6 +216,7 @@ public partial class TeachingViewModel : ObservableObject
 
         _commands = [
             ToggleLiveViewCommand,
+            InspectDataMatrixCommand,
             RegisterFiducialCommand,
             FindFiducialCommand,
             CheckAlignmentCommand,
@@ -228,7 +230,7 @@ public partial class TeachingViewModel : ObservableObject
             MoveToPointCommand,
             ReturnFromPickupCommand,
             TeachCurrentPositionCommand,
-            RecordInspectionBoltPositionCommand,
+            RecordInspectionPositionCommand,
             SaveCommand,
         ];
         foreach (var command in _commands)
@@ -531,7 +533,7 @@ public partial class TeachingViewModel : ObservableObject
             row.Refresh();
         TeachCurrentPositionCommand.NotifyCanExecuteChanged();
         MoveToPointCommand.NotifyCanExecuteChanged();
-        RecordInspectionBoltPositionCommand.NotifyCanExecuteChanged();
+        RecordInspectionPositionCommand.NotifyCanExecuteChanged();
         OnPropertyChanged(nameof(ManualBlock));
         OnPropertyChanged(nameof(MotionHint));
         SaveCommand.NotifyCanExecuteChanged();
@@ -576,6 +578,8 @@ public partial class TeachingViewModel : ObservableObject
     partial void OnSelectedPointChanged(TeachingPoint? oldValue, TeachingPoint? newValue)
     {
         CancelTeaching();
+        InspectDataMatrixCommand.Cancel();
+        DataMatrixTestResult = null;
         CameraError = null;
         FiducialImage = null;
         DetectedFiducial = null;
@@ -608,6 +612,7 @@ public partial class TeachingViewModel : ObservableObject
         RefreshManualControls();
         OnPropertyChanged(nameof(SelectedBarcode));
         OnPropertyChanged(nameof(IsDataMatrixSelected));
+        OnPropertyChanged(nameof(LiveDataMatrixRegion));
     }
 
     [ObservableProperty]
@@ -841,7 +846,7 @@ public partial class TeachingViewModel : ObservableObject
     }
 
     public IAsyncRelayCommand TeachCurrentPositionCommand { get; }
-    public IAsyncRelayCommand RecordInspectionBoltPositionCommand { get; }
+    public IAsyncRelayCommand RecordInspectionPositionCommand { get; }
 
     private async Task<AxisPosition> MeasureRecipePositionAsync(HeatSinkSlot pcb, AxisPosition cameraPosition, CancellationToken cancellationToken)
     {
@@ -854,14 +859,15 @@ public partial class TeachingViewModel : ObservableObject
         return alignment.Transform(cameraPosition, inverse: true);
     }
 
-    public bool IsRecordInspectionBoltPositionAllowed => SelectedPoint is { Position.Target: TeachingTarget.BoltReference } point
+    public bool IsRecordInspectionPositionAllowed => SelectedPoint is { Inspection: { } inspection } point
+        && (!inspection.IsDataMatrix || inspection.Metadata is not null)
         && IsInspectionSelected && IsTeachingAlignmentReady && State.SetupEditingEnabled && !State.IsRunning
         && Machine.IsManualMotionReady(MotionGroup.InspectionGantry, live: false) && Inspection.IsHorizontalMoveAllowed
         && IsReadTeachingPositionAllowed(point, live: false);
 
-    private Task RecordInspectionBoltPositionAsync(CancellationToken cancellationToken)
+    private Task RecordInspectionPositionAsync(CancellationToken cancellationToken)
     {
-        if (!IsInspectionSelected || SelectedPoint is not { Position.Target: TeachingTarget.BoltReference } point)
+        if (!IsRecordInspectionPositionAllowed || SelectedPoint is not { } point)
             return Task.CompletedTask;
         return RecordPositionAsync(point, cancellationToken);
     }
@@ -929,7 +935,7 @@ public partial class TeachingViewModel : ObservableObject
             }
             var current = Motion.Feedback.Position;
             operation.Token.ThrowIfCancellationRequested();
-            if (point.Position.Target == TeachingTarget.BoltReference)
+            if (point.Inspection is not null)
             {
                 var reference = await MeasureRecipePositionAsync(SelectedPcb, new() { X = current.X, Y = current.Y }, operation.Token);
                 point.Teach(reference.X, reference.Y, current.Z);
@@ -981,8 +987,7 @@ public partial class TeachingViewModel : ObservableObject
         MotionAxis[] axes = point.Position.Mode switch
         {
             TeachMode.Full => [MotionAxis.X, MotionAxis.Y, MotionAxis.Z],
-            TeachMode.XYOnly => [MotionAxis.X, MotionAxis.Y],
-            TeachMode.Image when point.Position.Target == TeachingTarget.BoltReference => [MotionAxis.X, MotionAxis.Y],
+            TeachMode.XYOnly or TeachMode.Image => [MotionAxis.X, MotionAxis.Y],
             TeachMode.ZOnly => [MotionAxis.Z],
             _ => [],
         };
@@ -1676,9 +1681,24 @@ public partial class TeachingViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(CameraImage))]
     public partial BitmapSource? LiveImage { get; set; }
 
+    partial void OnLiveImageChanged(BitmapSource? oldValue, BitmapSource? newValue)
+    {
+        if (newValue is null)
+        {
+            InspectDataMatrixCommand.Cancel();
+            DataMatrixTestResult = null;
+        }
+        if (oldValue?.PixelWidth != newValue?.PixelWidth || oldValue?.PixelHeight != newValue?.PixelHeight)
+        {
+            OnPropertyChanged(nameof(LiveDataMatrixRegion));
+            RefreshCameraCommands();
+        }
+    }
+
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CameraImage))]
     [NotifyPropertyChangedFor(nameof(CameraError))]
+    [NotifyPropertyChangedFor(nameof(LiveDataMatrixRegion))]
     public partial IReadOnlyList<RecipeImageItem> CarrierImages { get; set; }
 
     private RecipeImageItem? SelectedReferenceImage => SelectedPoint?.ReferencePhotoTarget is { } target
@@ -1698,6 +1718,46 @@ public partial class TeachingViewModel : ObservableObject
             if (Inspection.IsLiveView)
                 return LiveImage;
             return FiducialImage ?? SelectedReferenceImage?.Image;
+        }
+    }
+
+    public IAsyncRelayCommand InspectDataMatrixCommand { get; }
+    public bool IsDataMatrixInspectionAllowed => IsDataMatrixSelected && Inspection.IsLiveView && LiveImage is not null;
+
+    [ObservableProperty]
+    public partial string? DataMatrixTestResult { get; private set; }
+
+    public Rect? LiveDataMatrixRegion
+    {
+        get
+        {
+            if (SelectedPoint?.Inspection is not { IsDataMatrix: true } point || LiveImage is not { } image)
+                return null;
+            var region = point.GetDataMatrixRegion(image);
+            return new Rect(region.X, region.Y, region.Width, region.Height);
+        }
+    }
+
+    private async Task InspectDataMatrixAsync(CancellationToken cancellationToken)
+    {
+        if (!Inspection.IsLiveView || LiveImage is not { } image || SelectedPoint?.Inspection is not { IsDataMatrix: true } point)
+            return;
+        DataMatrixTestResult = null;
+        InspectionTestError = null;
+        try
+        {
+            var region = point.GetDataMatrixRegion(image);
+            var settings = Recipes.Current.BoltInspection.GetDataMatrix(point.HeatSink);
+            var result = await Task.Run(() => DataMatrixReader.Read(
+                InspectionPreviewViewModel.CreateFrame(image), region, settings, cancellationToken), cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+            DataMatrixTestResult = result.Text ?? string.Empty;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
+        catch (Exception exception)
+        {
+            InspectionTestError = UiText.Get(exception);
+            _logger.LogError(exception, "Live Data Matrix inspection failed for {Pcb}.", point.HeatSink);
         }
     }
 
@@ -2189,8 +2249,7 @@ public partial class TeachingViewModel : ObservableObject
                 HeatSink = pcb,
                 BoltId = bolt?.Id,
                 IsBarcode = barcode,
-                Region = !barcode ? null : previous?.Region ?? PixelRegion.CenteredSquare(
-                    image.PixelWidth, image.PixelHeight, Math.Min(image.PixelWidth, image.PixelHeight) / 4),
+                Region = barcode ? point.Inspection.GetDataMatrixRegion(image) : null,
             };
             var replacement = new RecipeImageItem(metadata, image);
             if (index >= 0)
@@ -2361,6 +2420,7 @@ public partial class TeachingViewModel : ObservableObject
             return;
         }
         ToggleLiveViewCommand.NotifyCanExecuteChanged();
+        InspectDataMatrixCommand.NotifyCanExecuteChanged();
         ApplyLightCommand.NotifyCanExecuteChanged();
     }
 

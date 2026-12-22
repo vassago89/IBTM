@@ -339,10 +339,12 @@ public sealed class InspectionStation : AutoUnit, INgCarrierTransferFeedback
                 return InspectionStationState.CompletingInspection;
             if (target.Kind == InspectionPointKind.Fiducials)
                 return InspectionStationState.FindingFiducials;
+            if (target.Bolt is { InspectionPosition: null })
+                return InspectionStationState.TeachingRequired;
             if (target.Kind is InspectionPointKind.ReferencePlane or InspectionPointKind.Height)
                 return InspectionStationState.MeasuringHeight;
-            var taught = target.Bolt is null ? HasBarcodeRegion(target.Pcb.Value) : target.Bolt.InspectionPosition is not null;
-            return taught ? InspectionStationState.InspectingPoint : InspectionStationState.TeachingRequired;
+            return target.Bolt is null && !HasBarcodeRegion(target.Pcb.Value)
+                ? InspectionStationState.TeachingRequired : InspectionStationState.InspectingPoint;
         }
     }
 
@@ -384,8 +386,11 @@ public sealed class InspectionStation : AutoUnit, INgCarrierTransferFeedback
                             throw new InvalidOperationException(UiText.Get("Register both fiducials"));
                         points.Add((pcb, null, InspectionPointKind.Fiducials));
                         points.Add((pcb, null, InspectionPointKind.Photo));
-                        foreach (var bolt in pcbBolts)
-                            points.Add((pcb, bolt, InspectionPointKind.Photo));
+                        if (!_gantrySettings.SkipBoltPhotos)
+                        {
+                            foreach (var bolt in pcbBolts)
+                                points.Add((pcb, bolt, InspectionPointKind.Photo));
+                        }
                         points.Add((pcb, null, InspectionPointKind.ReferencePlane));
                         foreach (var bolt in pcbBolts)
                             points.Add((pcb, bolt, InspectionPointKind.Height));

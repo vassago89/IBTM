@@ -736,7 +736,6 @@ public sealed class MachineLifecycleTests
             Assert.True(station.IsHorizontalMoveAllowed);
             Assert.False(io.GetOutput(OutputIo.PickupBoltStart));
             Assert.False(io.GetOutput(OutputIo.ShootingBoltStart));
-            machine.CheckStartMaterials();
             Assert.Equal(StartCheckState.UnfinishedCarrier, machine.StartChecks[StartArea.Station2]);
         }
         finally
@@ -819,7 +818,6 @@ public sealed class MachineLifecycleTests
             Assert.True(io.GetOutput(OutputIo.ShootingFeederOff));
 
             await machine.ResetAsync();
-            machine.CheckStartMaterials();
             var startupEdgeInjected = false;
             services.GetRequiredService<PcbPlacer>().Trace += detail =>
             {
@@ -902,7 +900,6 @@ public sealed class MachineLifecycleTests
             Assert.Equal(BoltFasteningStage.Final, result.Stage);
             Assert.Equal(settings.BoltFastening.SafeZ, station.Motion.Feedback.Position.Z);
             Assert.True(station.IsHorizontalMoveAllowed);
-            machine.CheckStartMaterials();
             Assert.Equal(StartCheckState.Completed, machine.StartChecks[StartArea.Station2]);
         }
         finally
@@ -960,7 +957,6 @@ public sealed class MachineLifecycleTests
             Assert.True(placer.Station.Completed, state.AlarmDetail);
             Assert.Equal(2, placer.Station.Assemblies.Count());
             Assert.False(placer.PcbSecured);
-            machine.CheckStartMaterials();
             Assert.Equal(StartCheckState.Completed, machine.StartChecks[StartArea.Station1]);
             Assert.Equal(StartCheckState.Empty, machine.StartChecks[StartArea.Placement]);
             Assert.Contains(machine.StartChecks[StartArea.Supply], new[] { StartCheckState.Empty, StartCheckState.HandoffReady });
@@ -1032,7 +1028,6 @@ public sealed class MachineLifecycleTests
 
             await machine.ResetAsync();
             Assert.Equal(MachineAlarm.None, state.Alarm);
-            machine.CheckStartMaterials();
             Assert.Equal(StartCheckState.Empty, machine.StartChecks[StartArea.Placement]);
             Assert.Equal(StartCheckState.HandoffReady, machine.StartChecks[StartArea.Supply]);
             Assert.False(state.AutomaticRunning);
@@ -1081,7 +1076,6 @@ public sealed class MachineLifecycleTests
             Assert.True(supplier.PcbSecured);
             Assert.False(placer.Station.Completed);
             Assert.False(placer.Motion.Feedback.IsMoving);
-            machine.CheckStartMaterials();
             Assert.Equal(StartCheckState.HandoffReady, machine.StartChecks[StartArea.Supply]);
             Assert.Equal(StartCheckState.MaterialRemaining, machine.StartChecks[StartArea.Placement]);
         }
@@ -1122,7 +1116,6 @@ public sealed class MachineLifecycleTests
             Assert.Equal(MachineAlarm.PickupBoltFeeder, state.Alarm);
             Assert.True(supplier.IsHandoffRestartAllowed, state.AlarmDetail);
             Assert.True(supplier.PcbSecured);
-            machine.CheckStartMaterials();
             Assert.Equal(StartCheckState.HandoffReady, machine.StartChecks[StartArea.Supply]);
             Assert.False(supplier.Motion.Feedback.IsMoving);
         }
@@ -1490,8 +1483,9 @@ public sealed class MachineLifecycleTests
             Assert.False(transfer.Motion.Feedback.IsMoving);
             Assert.Equal(pcb, inspector.ActivePcb);
             Assert.Equal(boltId, inspector.ActiveBolt?.Id);
-            Assert.Equal($"{pcb.GetDescription()} " + (boltId is null ? "Data Matrix" : $"Bolt {recipe.Pcb.GetBoltOrdinal(boltId.Value)}"),
-                view.InspectionImageCaption);
+            Assert.Empty(view.InspectionPanels.Single(panel => panel.HeatSink == pcb).Bolts);
+            if (pcb == HeatSinkSlot.HeatSink2)
+                Assert.Equal(2, view.InspectionPanels[0].Bolts.Count);
             if (boltId is null && pcb != unreadPcb)
                 Assert.Equal(pcb == HeatSinkSlot.HeatSink1 ? "PCB-1" : "PCB-2",
                     DataMatrixReader.Read(image, fov.Region!, recipe.BoltInspection.GetDataMatrix(pcb))?.Text);
@@ -1500,14 +1494,15 @@ public sealed class MachineLifecycleTests
         io.SetInput(InputIo.AutoMode, false);
         await WaitUntilAsync(() => state.FeedbackReadiness.Homed);
         Assert.True(machine.IsStartAllowed);
-        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        // Two PCBs, five contacts each. The virtual cylinder alone takes 4 s for ten down/up cycles.
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         var run = machine.StartAsync(stop.Token);
         try
         {
             await WaitUntilAsync(() => state.AutomaticRunning);
             io.SetInputs((InputIo.InspectionHeatSink1Present, true), (InputIo.InspectionHeatSink2Present, true));
             Assert.True(work.IsAtInspectionPosition);
-            Assert.True(await VirtualTestSupport.WaitUntilAsync(() => work.Station.Completed, TimeSpan.FromSeconds(3)),
+            Assert.True(await VirtualTestSupport.WaitUntilAsync(() => work.Station.Completed, TimeSpan.FromSeconds(8)),
                 $"Alarm={state.Alarm}; inspection={inspector.NextStep}; captures={string.Join(", ", captures)}; {state.AlarmDetail}");
             Assert.Equal(new (HeatSinkSlot, Guid?)[] {
                 (HeatSinkSlot.HeatSink1, null), (HeatSinkSlot.HeatSink1, VirtualTestSupport.BoltId(3)), (HeatSinkSlot.HeatSink1, VirtualTestSupport.BoltId(1)),
@@ -1521,6 +1516,11 @@ public sealed class MachineLifecycleTests
                 Assert.Equal(2, captures.Count(capture => capture.Pcb == pcb && capture.Bolt is not null));
                 Assert.Equal(pcb == unreadPcb ? AssemblyResult.Ng : AssemblyResult.Ok,
                     assembly.InspectionResult);
+                var panel = view.InspectionPanels.Single(item => item.HeatSink == pcb);
+                Assert.Equal(pcb == unreadPcb ? UiText.Get("NG · Not Read") : assembly.PcbBarcode, panel.Barcode);
+                Assert.Equal(UiText.Get(assembly.Result), panel.Status);
+                Assert.Equal(2, panel.Bolts.Count);
+                Assert.All(panel.Bolts, row => Assert.Null(row.Torque));
             }
             Assert.Equal(UiText.Get("NG · Not Read"), unreadPcb == HeatSinkSlot.HeatSink1 ? view.InspectionPcb1Barcode : view.InspectionPcb2Barcode);
             Assert.True(work.HasNg);
@@ -4230,7 +4230,6 @@ public sealed class MachineLifecycleTests
                 (InputIo.PcbSupplyGripperClosed, true), (InputIo.PcbSupplyGripperOpen, false),
                 (InputIo.PcbSupplyIpmFixerForward, true));
             Assert.True(supplier.IsHandoffRestartAllowed);
-            machine.CheckStartMaterials();
             Assert.Equal(StartCheckState.HandoffReady, machine.StartChecks[StartArea.Supply]);
             using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(3));
             var admitted = false;
@@ -4278,7 +4277,6 @@ public sealed class MachineLifecycleTests
                 (InputIo.PcbSupplyGripperClosed, gripperClosed),
                 (InputIo.PcbSupplyIpmFixerForward, fixerForward),
                 (InputIo.PcbSupplyRotated, true), (InputIo.PcbSupplyUnrotated, false));
-            machine.CheckStartMaterials();
             Assert.Equal(expected, machine.StartChecks[StartArea.Supply]);
 
             using var stop = new CancellationTokenSource();
@@ -4358,7 +4356,6 @@ public sealed class MachineLifecycleTests
 
             // An explicitly repeated check reads a unit again after it is enabled.
             settings.Units.BoltFastening = true;
-            machine.CheckStartMaterials();
             Assert.Equal(StartCheckState.MaterialRemaining, machine.StartChecks[StartArea.PickupHead]);
             Assert.Equal(StartCheckState.ReleaseOnStart, machine.StartChecks[StartArea.ShootingHead]);
             Assert.Equal(StartCheckState.UnfinishedCarrier, machine.StartChecks[StartArea.Station2]);
@@ -4400,15 +4397,14 @@ public sealed class MachineLifecycleTests
             var writes = 0;
             io.OutputChanged += (output, on) => writes++;
 
-            machine.CheckStartMaterials();
-
-            Assert.Equal(StartCheckState.MaterialRemaining, machine.StartChecks[StartArea.Supply]);
-            Assert.Equal(StartCheckState.MaterialRemaining, machine.StartChecks[StartArea.Placement]);
-            Assert.Equal(StartCheckState.ReleaseOnStart, machine.StartChecks[StartArea.ShootingHead]);
-            Assert.Equal(StartCheckState.UnfinishedCarrier, machine.StartChecks[StartArea.Station1]);
-            Assert.Equal(StartCheckState.Completed, machine.StartChecks[StartArea.Station2]);
-            Assert.Equal(StartCheckState.Ready, machine.StartChecks[StartArea.PickupHead]);
-            Assert.Equal(StartCheckState.Empty, machine.StartChecks[StartArea.Station3]);
+            var checks = machine.StartChecks;
+            Assert.Equal(StartCheckState.MaterialRemaining, checks[StartArea.Supply]);
+            Assert.Equal(StartCheckState.MaterialRemaining, checks[StartArea.Placement]);
+            Assert.Equal(StartCheckState.ReleaseOnStart, checks[StartArea.ShootingHead]);
+            Assert.Equal(StartCheckState.UnfinishedCarrier, checks[StartArea.Station1]);
+            Assert.Equal(StartCheckState.Completed, checks[StartArea.Station2]);
+            Assert.Equal(StartCheckState.Ready, checks[StartArea.PickupHead]);
+            Assert.Equal(StartCheckState.Empty, checks[StartArea.Station3]);
             Assert.Equal(0, writes);
             Assert.False(state.AutomaticRunning);
             Assert.Equal(new StartBlockNotice[] {
@@ -4844,7 +4840,9 @@ public sealed class MachineLifecycleTests
             Assert.Contains(new StartBlockNotice(UiText.Get("S2: check the bolt records and select Resume fastening"),
                 StartArea.Station2), review.StartBlockMessages);
             review.IsPlacementResumeConfirmed = true;
+            Assert.False(review.IsStartReviewAllowed);
             review.IsFasteningResumeConfirmed = true;
+            Assert.True(review.IsStartReviewAllowed);
             Assert.DoesNotContain(review.StartBlockMessages, message => message.Area is StartArea.Station1 or StartArea.Station2);
 
             review.Activate();
@@ -5258,8 +5256,10 @@ public sealed class MachineLifecycleTests
         }
     }
 
-    [Fact]
-    public async Task PlacementResumeCancelsIfTargetsChangeDuringStartupPreparation()
+    [Theory]
+    [InlineData(InputIo.PcbPlacementHeatSink2Present)]
+    [InlineData(InputIo.PcbPlacementVacuumDetected)]
+    public async Task PlacementResumeCancelsIfFeedbackChangesDuringStartupPreparation(InputIo input)
     {
         var settings = FlowSettings();
         settings.Units = EnableOnly(MachineUnit.PcbPlacement);
@@ -5289,8 +5289,9 @@ public sealed class MachineLifecycleTests
                 if (!changed && output == OutputIo.PcbPlacementHandlerDown && !on)
                 {
                     changed = true;
-                    io.SetInput(InputIo.PcbPlacementHeatSink2Present, false);
-                    io.SetInput(InputIo.PcbPlacementHeatSink2Present, true);
+                    if (input == InputIo.PcbPlacementHeatSink2Present)
+                        io.SetInput(input, false);
+                    io.SetInput(input, true);
                 }
             };
             var started = false;
@@ -5308,6 +5309,8 @@ public sealed class MachineLifecycleTests
             Assert.False(review.IsPlacementResumeConfirmed);
             Assert.True(assembly.IsPlacementCompleted);
             Assert.False(station.Completed);
+            Assert.Equal(input == InputIo.PcbPlacementVacuumDetected
+                ? StartBlockReason.MaterialRemaining : StartBlockReason.UnfinishedCarrier, machine.StartBlock);
             Assert.False(state.IsError, state.AlarmDetail);
         }
         finally
@@ -5446,7 +5449,6 @@ public sealed class MachineLifecycleTests
             await WaitUntilAsync(() => machine.IsStartAllowed);
             io.SetInput(InputIo.BoltFasteningHeatSink1Present, true);
             var job = station.CurrentJob;
-            machine.CheckStartMaterials();
             Assert.Equal(StartBlockReason.UnfinishedCarrier, machine.StartBlock);
 
             machine.ChangeCarrierWork(StartArea.Station2, job, CarrierWorkAction.Clear);
@@ -5459,13 +5461,19 @@ public sealed class MachineLifecycleTests
 
             io.SetInput(InputIo.PcbPlacementVacuumDetected, false);
             using var stop = new CancellationTokenSource();
+            StartBlockReason? runningBlock = null;
             state.PropertyChanged += (sender, args) =>
             {
                 if (args.PropertyName == nameof(MachineState.AutomaticRunning) && state.AutomaticRunning)
+                {
+                    runningBlock = machine.StartBlock;
                     stop.Cancel();
+                }
             };
             await machine.StartAsync(stop.Token);
             Assert.True(stop.IsCancellationRequested);
+            Assert.Equal(StartBlockReason.None, runningBlock);
+            Assert.Equal(StartBlockReason.UnfinishedCarrier, machine.StartBlock);
             Assert.False(station.IsRestartAllowed);
             Assert.Same(job, station.CurrentJob);
 
@@ -6354,7 +6362,7 @@ public sealed class MachineLifecycleTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task FasteningResumeStopsOnCancelOrModeChangeWithoutInventingAResult(bool changeMode)
+    public async Task FasteningResumeRecordsInterruptionOnCancelOrModeChangeAfterStart(bool changeMode)
     {
         var settings = FlowSettings();
         settings.Units = EnableOnly(MachineUnit.BoltFastening);
@@ -6393,7 +6401,11 @@ public sealed class MachineLifecycleTests
             Assert.False(state.AutomaticRunning);
             Assert.False(io.GetOutput(OutputIo.ShootingBoltStart));
             Assert.False(station.Completed);
-            Assert.Empty(station.GetAssembly(HeatSinkSlot.HeatSink1).ShootingBoltResults);
+            var result = Assert.Single(station.GetAssembly(HeatSinkSlot.HeatSink1).ShootingBoltResults).Value;
+            Assert.Equal(BoltResultSource.Interrupted, result.Source);
+            Assert.False(result.IsComplete);
+            Assert.False(result.IsNg);
+            Assert.Null(result.Torque);
             Assert.False(services.GetRequiredService<OperationCancellation>().HasActiveOperations);
             await review.CheckStartCommand.ExecuteAsync(null);
             Assert.False(review.IsFasteningResumeConfirmed);
@@ -7082,9 +7094,8 @@ public sealed class MachineLifecycleTests
         await machine.InitializeAsync();
         await machine.HomeAsync(default);
         await ((IIoService)io).SetOutputAndWaitAsync(OutputIo.ShootingHeadDown, true);
-        io.SetInput(InputIo.PickupFeederBoltDetected, true);
         io.SetOutput(OutputIo.ShootingHeadVacuumPump, true);
-        await ((IIoService)io).WaitForInputAsync(InputIo.ShootingHeadVacuumDetected, true);
+        io.SetInput(InputIo.ShootingHeadVacuumDetected, true);
         io.AutoResponseEnabled = releases;
         var raised = false;
         var started = false;
@@ -7145,7 +7156,8 @@ public sealed class MachineLifecycleTests
         {
             Assert.Equal(StartCheckState.ReinspectOnStart, machine.StartChecks[StartArea.Station3]);
             Assert.Equal(StartBlockReason.None, machine.GetStartMaterialBlock());
-            Assert.Empty(services.GetRequiredService<OperationViewModel>().StartBlockMessages);
+            var view = services.GetRequiredService<OperationViewModel>();
+            Assert.Empty(view.StartBlockMessages);
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
             inspection.Changed += () =>
             {
@@ -7159,6 +7171,9 @@ public sealed class MachineLifecycleTests
             Assert.NotNull(assembly.HeightReference);
             Assert.Equal(0, assembly.HeightResults[bolt.Id].Height);
             Assert.Same(fasteningResult, assembly.ShootingBoltResults[bolt.Id]);
+            Assert.Equal(0, Assert.Single(view.InspectionPanels[0].Bolts).Height);
+            Assert.Empty(view.InspectionPanels[1].Bolts);
+            Assert.Equal(UiText.Get("No PCB"), view.InspectionPanels[1].Status);
         }
         finally
         {
@@ -8217,7 +8232,8 @@ public sealed class MachineLifecycleTests
             Action<BoltResult>? resultReceived = null,
             ushort? torqueCompensationPercent = null,
             bool stopFeedOnCompletion = true,
-            Func<CancellationToken, Task>? approachAsync = null)
+            Func<CancellationToken, Task>? approachAsync = null,
+            BoltFasteningStage stage = BoltFasteningStage.Single)
         {
             Started.SetResult();
             try
@@ -8289,7 +8305,8 @@ public sealed class MachineLifecycleTests
             Action<BoltResult>? resultReceived = null,
             ushort? torqueCompensationPercent = null,
             bool stopFeedOnCompletion = true,
-            Func<CancellationToken, Task>? approachAsync = null)
+            Func<CancellationToken, Task>? approachAsync = null,
+            BoltFasteningStage stage = BoltFasteningStage.Single)
         {
             throw new NotSupportedException();
         }

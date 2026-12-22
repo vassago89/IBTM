@@ -813,7 +813,13 @@ public sealed class BoltFasteningStation : AutoUnit
 
                             void RecordControllerResult(BoltResult received)
                             {
-                                result = received;
+                                result = received with
+                                {
+                                    Stage = stage,
+                                    IsPreliminaryNgExcluded = isPreliminary && _settings.PickupFinalResultOnly && !approachPending
+                                        && (received.IsFasteningTimeout
+                                            || received.Controller?.StatusCode == (ushort)AdcEventStatus.FasteningNg),
+                                };
                                 if (approachPending)
                                 {
                                     var error = stage switch
@@ -822,7 +828,7 @@ public sealed class BoltFasteningStation : AutoUnit
                                         BoltFasteningStage.Preliminary when !lowerHead => UiText.Get("Fastening ended before reaching the start Z position."),
                                         _ => UiText.Get("Fastening ended before Z descent and head down completed."),
                                     };
-                                    result = received with
+                                    result = result with
                                     {
                                         Success = false,
                                         Error = received.Error is null ? error : $"{error} {received.Error}",
@@ -864,7 +870,8 @@ public sealed class BoltFasteningStation : AutoUnit
                                     dryRunMilliseconds, RecordControllerResult,
                                     torqueCompensations.TryGetValue((toolHead, preset), out var compensation) ? compensation : null,
                                     stopFeedOnCompletion: _settings.StopZFeedOnCompletion,
-                                    approachAsync: approach);
+                                    approachAsync: approach,
+                                    stage: stage);
                                 _log?.LogInformation("Bolt timing {Bolt}: controller START/result/STOP, elapsed={ElapsedMs:F1} ms, controller time={ControllerMs} ms.",
                                     bolt.Id, Stopwatch.GetElapsedTime(started).TotalMilliseconds, completed.Controller?.FasteningTimeMilliseconds);
                                 if (result is null)
@@ -897,12 +904,12 @@ public sealed class BoltFasteningStation : AutoUnit
                         Exception? retractionFailure = null;
                         try
                         {
-                            if (isPreliminary && result is { Success: false })
+                            if (isPreliminary && result is { IsComplete: true })
                                 _runBolts = _runBolts!.Where(item =>
                                     item.Stage != BoltFasteningStage.Final || item.Bolt.Id != bolt.Id).ToArray();
                             var nextBolt = _boltIndex + 1 < _runBolts!.Length ? _runBolts[_boltIndex + 1].Bolt : null;
                             var nextIsPickupFinal = nextBolt is { Head: FasteningHead.Pickup }
-                                && (isFinal || (nextBolt.Id == bolt.Id && result is { Success: true }));
+                                && (isFinal || nextBolt.Id == bolt.Id);
                             if (nextIsPickupFinal && !_settings.PickupFinalCylinderPress)
                             {
                                 await SetVacuumAsync(toolHead, false, token);
@@ -960,6 +967,7 @@ public sealed class BoltFasteningStation : AutoUnit
                         {
                             result = new(false, null, BoltResultSource.Interrupted)
                             {
+                                Stage = stage,
                                 RecordedAt = DateTimeOffset.Now,
                                 Error = UiText.Get("Remove interrupted bolts and confirm rework before starting."),
                             };
@@ -978,7 +986,6 @@ public sealed class BoltFasteningStation : AutoUnit
                         {
                             result = result with
                             {
-                                Stage = stage,
                                 ToolHead = toolHead,
                                 PreliminaryResult = preliminary,
                                 TorqueCurve = torqueCurve,
@@ -987,8 +994,8 @@ public sealed class BoltFasteningStation : AutoUnit
                             var recordStarted = Stopwatch.GetTimestamp();
                             assembly.RecordBolt(bolt.Head, bolt.Id, result);
                             resultReceived?.Invoke(bolt, result);
-                            _log?.LogInformation("Bolt {Bolt}: controller OK={Success}, turns={Turns}.",
-                                bolt.Id, result.Success, result.TotalTurns);
+                            _log?.LogInformation("Bolt {Bolt}: stage={Stage}, controller OK={Success}, turns={Turns}, preliminary NG excluded={Excluded}.",
+                                bolt.Id, stage, result.Success, result.TotalTurns, result.IsPreliminaryNgExcluded);
                             _log?.LogInformation("Bolt timing {Job}/{Bolt}: result published, elapsed={ElapsedMs:F1} ms.",
                                 job.Id, bolt.Id, Stopwatch.GetElapsedTime(recordStarted).TotalMilliseconds);
                         }

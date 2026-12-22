@@ -25,5 +25,6 @@ public interface IBoltHead
         Action<BoltResult>? resultReceived = null,
         ushort? torqueCompensationPercent = null,
         bool stopFeedOnCompletion = true,
-        Func<CancellationToken, Task>? approachAsync = null);
+        Func<CancellationToken, Task>? approachAsync = null,
+        BoltFasteningStage stage = BoltFasteningStage.Single);
 }

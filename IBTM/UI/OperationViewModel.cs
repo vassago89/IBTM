@@ -7,7 +7,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
-using System.Windows.Media.Imaging;
+using System.Windows.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using IBTM.BackupPlate;
@@ -28,7 +28,40 @@ public sealed record DoorSensorDisplay(string Name, IoInputStatus Input);
 
 public sealed record StartBlockNotice(string Text, StartArea? Area = null, Guid? BoltId = null);
 
-public sealed record RecentFasteningView(string BoltName, HeatSinkSlot HeatSink, FasteningHead Head, BoltResult Result);
+public sealed record InspectionBoltRow(
+    string Name, double? Torque, string? FasteningVerdict, double Height, string HeightVerdict);
+
+public sealed partial class InspectionPcbPanel : ObservableObject
+{
+    public InspectionPcbPanel(HeatSinkSlot heatSink)
+    {
+        HeatSink = heatSink;
+        Status = UiText.Get("Waiting for inspection");
+        Bolts = [];
+    }
+
+    public HeatSinkSlot HeatSink { get; }
+
+    [ObservableProperty]
+    public partial string Status { get; set; }
+
+    [ObservableProperty]
+    public partial string? Barcode { get; set; }
+
+    [ObservableProperty]
+    public partial AssemblyResult BarcodeResult { get; set; }
+
+    [ObservableProperty]
+    public partial IReadOnlyList<InspectionBoltRow> Bolts { get; set; }
+
+    public void Clear(bool present)
+    {
+        Bolts = [];
+        Barcode = null;
+        BarcodeResult = AssemblyResult.Pending;
+        Status = UiText.Get(present ? "Waiting for inspection" : "No PCB");
+    }
+}
 
 public sealed record PlacementResumeRow(
     HeatSinkSlot HeatSink, bool IsCompleted, IAsyncRelayCommand<PlacementResumeRow> CompleteCommand);
@@ -53,6 +86,7 @@ public partial class OperationViewModel : ObservableObject
     private readonly MachineOptions _options;
     private readonly BoltFasteningSettings _fasteningSettings;
     private readonly MachineDiagramMapper _map;
+    private (Matrix? Pickup, Matrix? Shooting, Matrix? Camera, Matrix? Gripper) _toolMaps;
     private volatile bool _active;
     private readonly MachineStore _store;
     private readonly DiagnosticWindowManager _windows;
@@ -178,9 +212,12 @@ public partial class OperationViewModel : ObservableObject
         Supply = supply;
         Placement = placement;
         Fastening = fastening;
+        InspectionPanels = [new(HeatSinkSlot.HeatSink1), new(HeatSinkSlot.HeatSink2)];
         placement.Station.AssemblyCreated += OnAssemblyCreated;
         fastening.Station.AssemblyCreated += OnAssemblyCreated;
-        foreach (var assembly in placement.Station.Assemblies.Concat(fastening.Station.Assemblies))
+        inspectionStation.Station.AssemblyCreated += OnAssemblyCreated;
+        foreach (var assembly in placement.Station.Assemblies.Concat(fastening.Station.Assemblies)
+            .Concat(inspectionStation.Station.Assemblies))
             OnAssemblyCreated(assembly);
         machine.PcbHistory.Saved += OnPcbSaved;
         machine.PcbHistory.ImageSaved += OnPcbImageSaved;
@@ -204,7 +241,7 @@ public partial class OperationViewModel : ObservableObject
             axis.PropertyChanged += OnInspectionGantryMotionChanged;
         conveyor.Changed += OnMainConveyorChanged;
         conveyor.StepChanged += OnMainConveyorChanged;
-        inspectionStation.InspectionCaptured += OnInspectionCaptured;
+        inspectionStation.StepChanged += OnInspectionStepChanged;
         ngConveyor.Changed += OnNgConveyorChanged;
         ngConveyor.StepChanged += OnNgConveyorChanged;
         inspectionStation.Changed += OnInspectionChanged;
@@ -249,14 +286,7 @@ public partial class OperationViewModel : ObservableObject
 
     public StartCheckState StartMaterialState => Machine.GetStartCheck(SelectedStartArea);
 
-    [ObservableProperty]
-    public partial BitmapSource? InspectionImage { get; private set; }
-
-    [ObservableProperty]
-    public partial string? InspectionImageCaption { get; private set; }
-
-    [ObservableProperty]
-    public partial RecentFasteningView? RecentFastening { get; private set; }
+    public IReadOnlyList<InspectionPcbPanel> InspectionPanels { get; }
 
     public MachineState State { get; }
 
@@ -278,9 +308,31 @@ public partial class OperationViewModel : ObservableObject
 
     public BoltFasteningStation Fastening { get; }
 
+    [ObservableProperty]
+    public partial BoltFasteningStage? LastPickupStage { get; private set; }
+
+    [ObservableProperty]
+    public partial AssemblyResult? LastPickupResult { get; private set; }
+
+    [ObservableProperty]
+    public partial AssemblyResult? LastShootingResult { get; private set; }
+
     public Point? PcbSupplyMapPosition => _map.GetSupplyPosition(Supply.Motion.Position);
 
     public Point? PcbPlacementMapPosition => _map.GetPlacementPosition(Placement.Motion.Position);
+
+    public Point? PickupHeadMapPosition => ToolPosition(Fastening.Motion, _toolMaps.Pickup);
+    public Point? ShootingHeadMapPosition => ToolPosition(Fastening.Motion, _toolMaps.Shooting);
+    public Point? InspectionCameraMapPosition => ToolPosition(Inspection.Motion, _toolMaps.Camera);
+    public Point? NgPickupMapPosition => ToolPosition(Inspection.Motion, _toolMaps.Gripper);
+
+    private static Point? ToolPosition(MotionStatus motion, Matrix? map)
+    {
+        if (map is null || !motion.XyHomed || motion.Position is not { X: { } x, Y: { } y })
+            return null;
+        var point = map.Value.Transform(new Point(x, y));
+        return double.IsFinite(point.X) && double.IsFinite(point.Y) ? point : null;
+    }
 
     public bool PcbPlacementHeatSink1Completed
     {
@@ -433,8 +485,13 @@ public partial class OperationViewModel : ObservableObject
         if (!Inspection.Station.CarrierPresent || !Inspection.Station.IsHeatSinkPresent(pcb))
             return null;
         var assembly = Inspection.Station.Assemblies.FirstOrDefault(assembly => assembly.HeatSink == pcb);
-        return assembly?.PcbBarcodeResult == AssemblyResult.Ng
-            ? UiText.Get(assembly.IsDataMatrixNgExcluded ? "Not read" : "NG · Not Read") : assembly?.PcbBarcode;
+        return assembly is null ? null : BarcodeText(assembly);
+    }
+
+    private static string? BarcodeText(HeatSinkAssembly assembly)
+    {
+        return assembly.PcbBarcodeResult == AssemblyResult.Ng
+            ? UiText.Get(assembly.IsDataMatrixNgExcluded ? "Not read" : "NG · Not Read") : assembly.PcbBarcode;
     }
 
     public void Activate()
@@ -472,6 +529,8 @@ public partial class OperationViewModel : ObservableObject
         Machine.PcbHistory.ImageSaved -= OnPcbImageSaved;
         Placement.Station.AssemblyCreated -= OnAssemblyCreated;
         Fastening.Station.AssemblyCreated -= OnAssemblyCreated;
+        Inspection.Station.AssemblyCreated -= OnAssemblyCreated;
+        Inspection.StepChanged -= OnInspectionStepChanged;
         foreach (var assembly in Placement.Station.Assemblies.Concat(Fastening.Station.Assemblies)
             .Concat(Inspection.Station.Assemblies))
             assembly.ResultsChanged -= OnAssemblyResultsChanged;
@@ -855,7 +914,7 @@ public partial class OperationViewModel : ObservableObject
             if (State.IsRunning)
                 messages.Add(new(UiText.Get(State.PendingStop is not null
                     ? "Finishing current work. Wait for the machine to stop." : "Wait for the current operation to finish.")));
-            if (!State.Available)
+            if (!State.Available || State.AutomaticRunning)
                 return messages;
             foreach (var (area, check) in Machine.StartChecks)
             {
@@ -937,35 +996,36 @@ public partial class OperationViewModel : ObservableObject
     {
         if (!IsStartReviewAllowed)
             return;
-        var resume = ConfirmedFasteningJob;
-        var resumePlacement = ConfirmedPlacementJob;
-        IsFasteningResumeConfirmed = false;
-        IsPlacementResumeConfirmed = false;
-        await Machine.StartAsync(cancellationToken, resume, resumePlacement);
-    }
-
-    private async Task CheckStartAsync(CancellationToken cancellationToken)
-    {
         try
         {
-            await Task.Run(Machine.CheckStartMaterials, cancellationToken);
+            await Machine.StartAsync(cancellationToken, ConfirmedFasteningJob, ConfirmedPlacementJob);
+        }
+        finally
+        {
+            IsFasteningResumeConfirmed = false;
+            IsPlacementResumeConfirmed = false;
+        }
+    }
+
+    private Task CheckStartAsync(CancellationToken cancellationToken)
+    {
+        if (cancellationToken.IsCancellationRequested)
+            return Task.CompletedTask;
+
+        try
+        {
+            Machine.NotifyStartChecksChanged();
             RefreshFasteningResume();
             RefreshPlacementResume();
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
         }
         catch (Exception exception)
         {
             _log.LogError(exception, "START material check failed.");
             State.SetError(MachineAlarm.IoCommunication, exception);
         }
-        finally
-        {
-            OnPropertyChanged(nameof(IsStartReviewAllowed));
-            OnPropertyChanged(nameof(StartStation));
-            OnPropertyChanged(nameof(StartMaterialState));
-        }
+
+        OnPropertyChanged(nameof(StartStation));
+        return Task.CompletedTask;
     }
 
     private async Task StartAsync(CancellationToken cancellationToken)
@@ -1116,6 +1176,11 @@ public partial class OperationViewModel : ObservableObject
 
         if (e.PropertyName is nameof(MotionStatus.IsMoving) or nameof(AxisStatus.State))
             OnBoltFasteningChanged();
+        if (e.PropertyName is nameof(MotionStatus.Position) or nameof(MotionStatus.XyHomed))
+        {
+            OnPropertyChanged(nameof(PickupHeadMapPosition));
+            OnPropertyChanged(nameof(ShootingHeadMapPosition));
+        }
     }
 
     private void OnInspectionGantryMotionChanged(object? sender, PropertyChangedEventArgs e)
@@ -1125,6 +1190,11 @@ public partial class OperationViewModel : ObservableObject
 
         if (e.PropertyName is nameof(MotionStatus.IsMoving) or nameof(AxisStatus.State))
             OnInspectionChanged();
+        if (e.PropertyName is nameof(MotionStatus.Position) or nameof(MotionStatus.XyHomed))
+        {
+            OnPropertyChanged(nameof(InspectionCameraMapPosition));
+            OnPropertyChanged(nameof(NgPickupMapPosition));
+        }
     }
 
     private void OnMachineStateChanged(object? sender, PropertyChangedEventArgs e)
@@ -1177,11 +1247,9 @@ public partial class OperationViewModel : ObservableObject
 
     private void OnMachinePropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName is nameof(MachineController.StartBlock)
+        if (e.PropertyName is nameof(MachineController.StartChecks)
             or nameof(MachineController.IsStartAllowed))
         {
-            OnPropertyChanged(nameof(StartBlocked));
-            OnPropertyChanged(nameof(StartBlock));
             OnPropertyChanged(nameof(StartMaterialState));
             NotifyStartReviewChanged();
         }
@@ -1220,8 +1288,13 @@ public partial class OperationViewModel : ObservableObject
 
     private void RefreshMapPositions()
     {
+        _toolMaps = _map.GetToolMaps();
         OnPropertyChanged(nameof(PcbSupplyMapPosition));
         OnPropertyChanged(nameof(PcbPlacementMapPosition));
+        OnPropertyChanged(nameof(PickupHeadMapPosition));
+        OnPropertyChanged(nameof(ShootingHeadMapPosition));
+        OnPropertyChanged(nameof(InspectionCameraMapPosition));
+        OnPropertyChanged(nameof(NgPickupMapPosition));
     }
 
     // Devices expose Changed events; notifying their property also refreshes nested XAML bindings.
@@ -1284,22 +1357,74 @@ public partial class OperationViewModel : ObservableObject
 
     private void OnAssemblyResultsChanged(HeatSinkAssembly assembly)
     {
-        if (!Fastening.Station.Assemblies.Contains(assembly))
+        if (Fastening.ActiveBolt is { } active && active.HeatSink == assembly.HeatSink
+            && Fastening.Station.Assemblies.Contains(assembly))
+        {
+            var pickup = active.Head == FasteningHead.Pickup;
+            var results = pickup ? assembly.PickupBoltResults : assembly.ShootingBoltResults;
+            if (results.TryGetValue(active.Id, out var latest) && latest.Stage == Fastening.ActiveStage)
+            {
+                AssemblyResult? verdict = latest.Source == BoltResultSource.Controller
+                    ? latest.Success ? AssemblyResult.Ok : AssemblyResult.Ng
+                    : null;
+                if (pickup)
+                {
+                    LastPickupStage = verdict.HasValue ? latest.Stage : null;
+                    LastPickupResult = verdict;
+                }
+                else
+                    LastShootingResult = verdict;
+            }
+        }
+
+        if (!Inspection.Station.Assemblies.Contains(assembly))
             return;
 
-        // Update even while another screen is open or history persistence is delayed.
-        var latest = assembly.ShootingBoltResults.Select(pair =>
-                (Head: FasteningHead.Shooting, Id: pair.Key, Result: pair.Value))
-            .Concat(assembly.PickupBoltResults.Select(pair =>
-                (Head: FasteningHead.Pickup, Id: pair.Key, Result: pair.Value)))
-            .OrderByDescending(row => row.Result.RecordedAt)
-            .FirstOrDefault();
-        if (latest.Result?.RecordedAt is { } recordedAt
-            && (RecentFastening?.Result.RecordedAt is not { } previous || recordedAt > previous))
+        var panel = InspectionPanels.First(item => item.HeatSink == assembly.HeatSink);
+        if (assembly.HeightReference is null || assembly.HeightResults.Count == 0)
         {
-            RecentFastening = new(Recipes.Current.Pcb.GetBoltName(latest.Id), assembly.HeatSink,
-                latest.Result.ToolHead ?? latest.Head, latest.Result);
+            if (panel.Bolts.Count > 0)
+                panel.Clear(Inspection.Station.IsHeatSinkPresent(assembly.HeatSink));
+            return;
         }
+
+        // CompleteInspection publishes the carrier verdict after both PCBs have been measured.
+        if (Inspection.Step is InspectionStationState.CompletingInspection && panel.Bolts.Count > 0)
+        {
+            panel.Status = UiText.Get(assembly.Result);
+            return;
+        }
+
+        var layout = Recipes.Current.Pcb;
+        if (assembly.HeightResults.Count != layout.BoltPoints.Count(bolt => bolt.HeatSink == assembly.HeatSink))
+            return;
+
+        var rows = new List<InspectionBoltRow>();
+        foreach (var bolt in layout.GetFasteningPoints(_fasteningSettings.FirstFasteningHead))
+        {
+            if (bolt.HeatSink != assembly.HeatSink)
+                continue;
+            if (!assembly.HeightResults.TryGetValue(bolt.Id, out var height))
+                return;
+            var result = assembly.ShootingBoltResults.GetValueOrDefault(bolt.Id)
+                ?? assembly.PickupBoltResults.GetValueOrDefault(bolt.Id);
+            if (result?.Stage == BoltFasteningStage.Preliminary)
+                result = null;
+            var verdict = result switch
+            {
+                null or { Source: BoltResultSource.Interrupted } => null,
+                { Source: BoltResultSource.Manual } => UiText.Get("Manual"),
+                { Source: BoltResultSource.DryRun } => "NG",
+                _ => result.Success ? "OK" : "NG",
+            };
+            rows.Add(new(layout.GetBoltName(bolt.Id), result?.CompensatedTorque, verdict,
+                height.Height, height.Success ? "OK" : "NG"));
+        }
+
+        panel.Barcode = BarcodeText(assembly);
+        panel.BarcodeResult = assembly.PcbBarcodeResult;
+        panel.Status = UiText.Get(assembly.Result);
+        panel.Bolts = rows;
     }
 
     private void OnBoltFasteningChanged()
@@ -1327,21 +1452,21 @@ public partial class OperationViewModel : ObservableObject
         OnPropertyChanged(nameof(BoltDisplayState));
     }
 
-    private void OnInspectionCaptured(ImageFrame frame, HeatSinkSlot pcb, Guid? boltId)
+    private void OnInspectionStepChanged()
     {
-        InspectionImageCaption = boltId is { } id
-            ? $"{UiText.Get(pcb)} {Recipes.Current.Pcb.GetBoltName(id)}"
-            : UiText.Format($"{UiText.Get(pcb)} · Data Matrix");
-        InspectionImage = InspectionPreviewViewModel.CreateBitmap(frame);
+        foreach (var panel in InspectionPanels)
+        {
+            if (Inspection.Step is InspectionStationState.PreparingInspection)
+                panel.Clear(Inspection.Station.IsHeatSinkPresent(panel.HeatSink));
+            else if (Inspection.Step is InspectionStationState.FindingFiducials && panel.HeatSink == Inspection.ActivePcb)
+                panel.Status = UiText.Get("Inspecting");
+            else if (Inspection.Step is null && panel.Bolts.Count == 0 && Inspection.Station.IsHeatSinkPresent(panel.HeatSink))
+                panel.Status = UiText.Get("Waiting for inspection");
+        }
     }
 
     private void OnInspectionChanged()
     {
-        if (Inspection.Step is InspectionStationState.FindingFiducials)
-        {
-            InspectionImage = null;
-            InspectionImageCaption = null;
-        }
         NotifyStartReviewChanged();
         if (SelectedStartArea == StartArea.Station3)
             OnPropertyChanged(nameof(StartMaterialState));
@@ -1515,15 +1640,6 @@ public partial class OperationViewModel : ObservableObject
         }
     }
 
-    public bool StartBlocked
-    {
-        get
-        {
-            return !State.IsHoming
-                && Machine.StartBlock != StartBlockReason.None;
-        }
-    }
-
     public bool FasteningStateVisible
     {
         get
@@ -1539,18 +1655,6 @@ public partial class OperationViewModel : ObservableObject
         {
             return Inspection.IsRunning
                 && InspectionState is not null and not InspectionStationState.Waiting;
-        }
-    }
-
-    public Enum StartBlock
-    {
-        get
-        {
-            var block = Machine.StartBlock;
-            if (block != StartBlockReason.HomeRequired)
-                return block;
-            var home = Machine.HomeBlock;
-            return home == HomeBlockReason.None ? block : home;
         }
     }
 

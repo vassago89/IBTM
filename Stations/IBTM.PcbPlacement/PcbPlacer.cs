@@ -365,8 +365,7 @@ public sealed class PcbPlacer : AutoUnit, IPcbPlacementHandoff
 
                     await SetIpmDownAsync(true, operation.Token);
                     CheckPlacementFeedback();
-                    operation.Token.ThrowIfCancellationRequested();
-                    Io.SetOutput(OutputIo.PcbPlacementIpmDown, false);
+                    await SetIpmDownAsync(false, operation.Token);
                     CheckPlacementFeedback();
                     operation.Token.ThrowIfCancellationRequested();
                     Station.GetAssembly(job, target).IsPlacementCompleted = true;
@@ -622,7 +621,7 @@ public sealed class PcbPlacer : AutoUnit, IPcbPlacementHandoff
     {
         cancellationToken.ThrowIfCancellationRequested();
         Io.SetOutput(OutputIo.PcbPlacementIpmDown, down);
-        if (_settings.IpmDelaySeconds > 0)
+        if (down && _settings.IpmDelaySeconds > 0)
             await Task.Delay(TimeSpan.FromSeconds(_settings.IpmDelaySeconds), cancellationToken);
     }
 

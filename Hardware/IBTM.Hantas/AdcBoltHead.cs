@@ -20,6 +20,7 @@ public sealed class AdcBoltHead : IBoltHead
     private readonly OutputIo _reset;
     private readonly OutputIo[] _presets;
     private const int ResetPulseMilliseconds = 100;
+    private const ushort ForwardRunTimeout = 300;
     private readonly HantasSettings _connection;
     private readonly byte _slaveAddress;
     private readonly ILogger<AdcBoltHead> _logger;
@@ -261,11 +262,14 @@ public sealed class AdcBoltHead : IBoltHead
         Action<BoltResult>? resultReceived = null,
         ushort? torqueCompensationPercent = null,
         bool stopFeedOnCompletion = true,
-        Func<CancellationToken, Task>? approachAsync = null)
+        Func<CancellationToken, Task>? approachAsync = null,
+        BoltFasteningStage stage = BoltFasteningStage.Single)
     {
         cancellationToken.ThrowIfCancellationRequested();
         ArgumentOutOfRangeException.ThrowIfNegative(dryRunMilliseconds);
-        var fasteningTimeoutMilliseconds = _connection.FasteningTimeoutMilliseconds;
+        var fasteningTimeoutMilliseconds = stage == BoltFasteningStage.Preliminary
+            ? _connection.PickupPreliminaryTimeoutMilliseconds
+            : _connection.FasteningTimeoutMilliseconds;
         var hasMotion = approachAsync is not null || feedAsync is not null;
         if (dryRunMilliseconds == 0 || hasMotion)
             ArgumentOutOfRangeException.ThrowIfNegativeOrZero(fasteningTimeoutMilliseconds);
@@ -295,6 +299,7 @@ public sealed class AdcBoltHead : IBoltHead
         long? resultReceivedAt = null;
         Exception? failure = null;
         var waitingForResult = false;
+        var fasteningTimedOut = false;
         Exception? ioFailure = null;
         void OnFaulted(Exception exception)
         {
@@ -482,8 +487,14 @@ public sealed class AdcBoltHead : IBoltHead
                     finishedSample = await stopped.Task.WaitAsync(timeout.Token);
                     var finishedStatus = finishedSample.Status!;
                     Monitor.Sampled -= OnStatusSampled;
+                    // Alarm 300 can arrive on either side of RUN OFF without a result event.
+                    var forwardRunTimedOut = runObserved && finishedStatus.Alarm == ForwardRunTimeout
+                        && finishedStatus.Preset == fastening.Preset && finishedStatus.Direction == AdcDirection.Fastening;
                     if (finishedStatus.Alarm != 0 && finishedStatus.Running)
+                    {
+                        fasteningTimedOut = forwardRunTimedOut;
                         failure = new InvalidOperationException(AdcControllerError.Describe(finishedStatus.Alarm));
+                    }
                     if (failure is null)
                     {
                         _logger.LogInformation(
@@ -503,8 +514,11 @@ public sealed class AdcBoltHead : IBoltHead
                         var hasNewResult = result.EventCount != fastening.EventCount
                             && result.Status is AdcEventStatus.Error or AdcEventStatus.FasteningOk or AdcEventStatus.FasteningNg;
                         if (!hasNewResult)
+                        {
+                            fasteningTimedOut = forwardRunTimedOut;
                             failure = new InvalidOperationException(
                                 UiText.Format($"RUN OFF, but no new completed fastening result: start event={fastening.EventCount}, event={result.EventCount}, status={result.Status}, alarm={Monitor.Sample?.Status?.Alarm}."));
+                        }
                         else if (result.Status != AdcEventStatus.Error
                             && (result.Preset != fastening.Preset || result.Direction != AdcDirection.Fastening))
                             throw new InvalidOperationException(
@@ -523,6 +537,8 @@ public sealed class AdcBoltHead : IBoltHead
                                 result.Torque, Error: error)
                             {
                                 RecordedAt = DateTimeOffset.Now,
+                                IsFasteningTimeout = result.Status == AdcEventStatus.Error && result.Error == ForwardRunTimeout
+                                    && result.Preset == fastening.Preset && result.Direction == AdcDirection.Fastening,
                                 Controller = new(_portName, _slaveAddress, result.EventCount,
                                     result.FasteningTimeMilliseconds, result.Preset, result.TargetTorque,
                                     result.TargetSpeedRpm, result.Angle1, result.Angle2, result.Angle3,
@@ -561,6 +577,9 @@ public sealed class AdcBoltHead : IBoltHead
                 UiText.Format($"ADC {_portName}/{_slaveAddress} fastening timed out after {operationTimeoutMilliseconds} ms; waiting for RUN ON then OFF / fastening result; RUN observed={runObserved}, last RUN={Monitor.Sample?.Status?.Running}; start event={started?.EventCount}, expected preset={started?.Preset}, last event={lastResult?.EventCount}, status={lastResult?.Status}, preset={lastResult?.Preset}, direction={lastResult?.Direction}, error={lastResult?.Error}; last status error={Monitor.Sample?.Error?.Message ?? Monitor.Sample?.Rejection ?? UiText.Get("None")}."));
             if (!waitingForResult)
                 throw failure;
+            fasteningTimedOut = runObserved && finishedSample is null
+                && Monitor.Sample is { Status: { Running: true, Alarm: 0, Direction: AdcDirection.Fastening } running, Error: null, Rejection: null }
+                && running.Preset == started?.Preset;
         }
         catch (Exception exception)
         {
@@ -630,9 +649,11 @@ public sealed class AdcBoltHead : IBoltHead
             failure ??= new InvalidOperationException(AdcControllerError.Describe(status.Alarm));
         if (failure is not null)
         {
-            // START is OFF. No torque was received for this bolt.
             return new BoltResult(false, null,
-                Error: $"ADC {_portName}/{_slaveAddress}: {UiText.Get(failure)}");
+                Error: $"ADC {_portName}/{_slaveAddress}: {UiText.Get(failure)}")
+            {
+                IsFasteningTimeout = fasteningTimedOut,
+            };
         }
 
         if (dryRunMilliseconds > 0)

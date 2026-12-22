@@ -9,6 +9,8 @@ public static class MachineDiagramLayout
     public const double PcbSlotPadding = 4;
     public const double CarrierWidth = 268;
     public const double CarrierHeight = 84;
+    public const double GripperLeft = -CarrierWidth / 2;
+    public const double GripperTop = -CarrierHeight / 2;
     public const double PlatePadding = 8;
     public const double NgPositionGap = 6;
     public const double PositionLabelGap = 12;
@@ -51,6 +53,9 @@ public static class MachineDiagramLayout
     public const double SupplySlotGap = 6;
     public const double PickupFeederWidth = 100;
     public const double PickupFeederHeight = 68;
+    public const double PickupFeederTop = 342;
+    public const double PocketPitch = (CarrierWidth - 2 * CarrierContentInset + HeatSinkGap) / 2;
+    public const double CarrierCenterY = MainTop + CarrierTop + CarrierHeight / 2;
 
     public const double CarrierContentInset = CarrierBorder + CarrierPadding;
     public const double PlacementCarrierLeft = FirstPlateLeft + PlatePadding;
@@ -98,9 +103,7 @@ public static class MachineDiagramLayout
         PlacementHeatSink1 = new Point(
             PlacementCarrierLeft + CarrierContentInset + (CarrierWidth - CarrierContentInset * 2 - HeatSinkGap) / 4,
             MainTop + CarrierTop + CarrierHeight / 2);
-        InspectionCarrierCenter = new Point(
-            HeaderInset + PlateWidth / 2,
-            MainTop + PlateTop + PlateHeight / 2);
+        InspectionCarrierCenter = new Point(HeaderInset + PlateWidth / 2, CarrierCenterY);
         SupplyPcb2Center = new Point(
             SupplyPcb1Center.X
                 + (SupplyCarrierWidth - (CarrierBorder + SupplyCarrierPadding) * 2 + SupplySlotGap) / 2,

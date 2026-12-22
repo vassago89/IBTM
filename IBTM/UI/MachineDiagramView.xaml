@@ -66,10 +66,12 @@
             <Canvas Width="1600" Height="{x:Static ui:MachineDiagramLayout.PlanHeight}">
                 <Canvas.Style>
                     <Style TargetType="Canvas">
+                        <Setter Property="IsHitTestVisible" Value="False"/>
+                        <Setter Property="IsEnabled" Value="False"/>
                         <Style.Triggers>
-                            <DataTrigger Binding="{Binding ShowStartCheck, ElementName=Diagram}" Value="True">
-                            <Setter Property="IsHitTestVisible" Value="False"/>
-                                <Setter Property="IsEnabled" Value="False"/>
+                            <DataTrigger Binding="{Binding StartChecks, ElementName=Diagram}" Value="{x:Null}">
+                                <Setter Property="IsHitTestVisible" Value="True"/>
+                                <Setter Property="IsEnabled" Value="True"/>
                             </DataTrigger>
                         </Style.Triggers>
                     </Style>
@@ -82,10 +84,18 @@
             <ui:InspectionStationDiagram Canvas.Left="{x:Static ui:MachineDiagramLayout.InspectionLeft}" Canvas.Top="0" Panel.ZIndex="10"/>
             </Canvas>
 
-            <Canvas Panel.ZIndex="100"
-                Visibility="{Binding ShowStartCheck, ElementName=Diagram, Converter={StaticResource BoolToVis}}">
+            <Canvas Panel.ZIndex="100">
+                <Canvas.Style>
+                    <Style TargetType="Canvas">
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding StartChecks, ElementName=Diagram}" Value="{x:Null}">
+                                <Setter Property="Visibility" Value="Collapsed"/>
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Canvas.Style>
                 <Canvas Canvas.Left="{x:Static ui:MachineDiagramLayout.MainLeft}">
-                    <Border Tag="{Binding Machine.StartChecks[Supply]}">
+                    <Border Tag="{Binding StartChecks[Supply], ElementName=Diagram}">
                         <Border.Style>
                             <Style TargetType="Border" BasedOn="{StaticResource StartCheckOutline}">
                                 <Setter Property="Width" Value="{x:Static ui:MachineDiagramLayout.SupplyWidth}"/>
@@ -117,7 +127,7 @@
                             </Style></Button.Style>
                         </Button>
                     </Border>
-                    <Border Tag="{Binding Machine.StartChecks[Placement]}">
+                    <Border Tag="{Binding StartChecks[Placement], ElementName=Diagram}">
                         <Border.Style>
                             <Style TargetType="Border" BasedOn="{StaticResource StartCheckOutline}">
                                 <Setter Property="Width" Value="{x:Static ui:MachineDiagramLayout.PlacementWidth}"/>
@@ -151,7 +161,7 @@
                     </Border>
                 </Canvas>
                 <Canvas Canvas.Left="{x:Static ui:MachineDiagramLayout.FasteningLeft}">
-                    <Border Tag="{Binding Machine.StartChecks[ShootingHead]}"
+                    <Border Tag="{Binding StartChecks[ShootingHead], ElementName=Diagram}"
                         Width="{x:Static ui:MachineDiagramLayout.PlateWidth}"
                         Height="{x:Static ui:MachineDiagramLayout.ControllerRowHeight}"
                         BorderThickness="2" Style="{StaticResource StartCheckOutline}">
@@ -173,7 +183,7 @@
                 <Canvas Canvas.Left="{x:Static ui:MachineDiagramLayout.MainLeft}" Canvas.Top="{x:Static ui:MachineDiagramLayout.MainTop}">
                     <Border Canvas.Left="{x:Static ui:MachineDiagramLayout.PlacementCarrierLeft}" Canvas.Top="{x:Static ui:MachineDiagramLayout.CarrierTop}"
                         Width="{x:Static ui:MachineDiagramLayout.CarrierWidth}" Height="{x:Static ui:MachineDiagramLayout.CarrierHeight}"
-                        Tag="{Binding Machine.StartChecks[Station1]}" Style="{StaticResource StartCheckOutline}">
+                        Tag="{Binding StartChecks[Station1], ElementName=Diagram}" Style="{StaticResource StartCheckOutline}">
                         <Button Command="{Binding SelectStartAreaCommand}" CommandParameter="{x:Static app:StartArea.Station1}"
                             AutomationProperties.Name="{Binding Source={x:Static app:StartArea.Station1}, Converter={StaticResource UiTextConverter}}">
                             <Button.Style><Style TargetType="Button" BasedOn="{StaticResource StartAreaTarget}">
@@ -186,7 +196,7 @@
                     </Border>
                     <Border Canvas.Left="{x:Static ui:MachineDiagramLayout.FasteningCarrierLeft}" Canvas.Top="{x:Static ui:MachineDiagramLayout.CarrierTop}"
                         Width="{x:Static ui:MachineDiagramLayout.CarrierWidth}" Height="{x:Static ui:MachineDiagramLayout.CarrierHeight}"
-                        Tag="{Binding Machine.StartChecks[Station2]}" Style="{StaticResource StartCheckOutline}">
+                        Tag="{Binding StartChecks[Station2], ElementName=Diagram}" Style="{StaticResource StartCheckOutline}">
                         <Button Command="{Binding SelectStartAreaCommand}" CommandParameter="{x:Static app:StartArea.Station2}"
                             AutomationProperties.Name="{Binding Source={x:Static app:StartArea.Station2}, Converter={StaticResource UiTextConverter}}">
                             <Button.Style><Style TargetType="Button" BasedOn="{StaticResource StartAreaTarget}">
@@ -206,7 +216,7 @@
                             <Style TargetType="ListBox">
                                 <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBox"><ItemsPresenter/></ControlTemplate></Setter.Value></Setter>
                                 <Style.Triggers>
-                                    <DataTrigger Binding="{Binding ShowStartCheck, ElementName=Diagram}" Value="True">
+                                    <DataTrigger Binding="{Binding IsVisible, ElementName=ReviewBoltMap}" Value="True">
                                         <Setter Property="ItemsSource" Value="{Binding FasteningResumeBolts}"/>
                                     </DataTrigger>
                                 </Style.Triggers>
@@ -249,7 +259,7 @@
                     </ListBox>
                     <Border Canvas.Left="{x:Static ui:MachineDiagramLayout.InspectionCarrierLeft}" Canvas.Top="{x:Static ui:MachineDiagramLayout.CarrierTop}"
                         Width="{x:Static ui:MachineDiagramLayout.CarrierWidth}" Height="{x:Static ui:MachineDiagramLayout.CarrierHeight}"
-                        Tag="{Binding Machine.StartChecks[Station3]}" Style="{StaticResource StartCheckOutline}">
+                        Tag="{Binding StartChecks[Station3], ElementName=Diagram}" Style="{StaticResource StartCheckOutline}">
                         <Button Command="{Binding SelectStartAreaCommand}" CommandParameter="{x:Static app:StartArea.Station3}"
                             AutomationProperties.Name="{Binding Source={x:Static app:StartArea.Station3}, Converter={StaticResource UiTextConverter}}">
                             <Button.Style><Style TargetType="Button" BasedOn="{StaticResource StartAreaTarget}">

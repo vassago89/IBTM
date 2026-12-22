@@ -38,6 +38,10 @@ public sealed record BoltResult(
     public FasteningHead? ToolHead { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public double? ZFeedDistance { get; init; }
+    [JsonIgnore]
+    public bool IsFasteningTimeout { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool IsPreliminaryNgExcluded { get; init; }
     public BoltResult? PreliminaryResult { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public BoltResult? PreviousFinalResult { get; init; }
@@ -50,10 +54,10 @@ public sealed record BoltResult(
 
     [JsonIgnore]
     public bool IsComplete => Source != BoltResultSource.Interrupted
-        && (Stage != BoltFasteningStage.Preliminary || !Success);
+        && (Stage != BoltFasteningStage.Preliminary || (!Success && !IsPreliminaryNgExcluded));
 
     [JsonIgnore]
-    public bool IsNg => (Source != BoltResultSource.Interrupted && (!Success || Source == BoltResultSource.DryRun))
+    public bool IsNg => (!Success && IsComplete) || Source == BoltResultSource.DryRun
         || (Source != BoltResultSource.Manual && (PreliminaryResult?.IsNg == true || PreviousFinalResult?.IsNg == true));
 
     [JsonIgnore]

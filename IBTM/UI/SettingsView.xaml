@@ -362,6 +362,10 @@
                                             </Style>
                                         </CheckBox.Style>
                                     </CheckBox>
+                                    <CheckBox x:Name="PickupFinalResultOnlyInput"
+                                        Content="{ui:Text 'Continue after IPM pre-tightening NG and judge by final tightening only'}"
+                                        IsChecked="{Binding Settings.BoltFastening.PickupFinalResultOnly, UpdateSourceTrigger=PropertyChanged}"
+                                        IsEnabled="{Binding IsSettingsEditAllowed}"/>
                                     <CheckBox x:Name="PickupFinalCylinderPressInput"
                                         Content="{ui:Text 'Lower the head at final Z for IPM final tightening'}"
                                         ToolTip="{ui:Text 'START → Start Z + descent distance → Cylinder down'}"
@@ -420,7 +424,18 @@
                                             <ColumnDefinition Width="*"/>
                                             <ColumnDefinition Width="140"/>
                                         </Grid.ColumnDefinitions>
-                                        <TextBlock Text="{ui:Text 'Fastening result timeout (s)'}" Style="{StaticResource FieldLabelStyle}"
+                                        <TextBlock Text="{ui:Text 'IPM pre-tightening timeout (s)'}" Style="{StaticResource FieldLabelStyle}"
+                                            Margin="0,0,12,0" VerticalAlignment="Center"/>
+                                        <TextBox IsEnabled="{Binding IsSettingsEditAllowed}"
+                                            Text="{Binding Settings.Hantas.PickupPreliminaryTimeoutMilliseconds, BindingGroupName=SettingsInputs, Converter={StaticResource MillisecondsToSecondsConverter}, UpdateSourceTrigger=LostFocus, ValidatesOnExceptions=True}"
+                                            VerticalAlignment="Center" Grid.Column="1"/>
+                                    </Grid>
+                                    <Grid Margin="0,0,0,8" MinHeight="34">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="140"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="{ui:Text 'Final tightening timeout (s)'}" Style="{StaticResource FieldLabelStyle}"
                                             Margin="0,0,12,0" VerticalAlignment="Center"/>
                                         <TextBox IsEnabled="{Binding IsSettingsEditAllowed}"
                                             Text="{Binding Settings.Hantas.FasteningTimeoutMilliseconds, BindingGroupName=SettingsInputs, Converter={StaticResource MillisecondsToSecondsConverter}, UpdateSourceTrigger=LostFocus, ValidatesOnExceptions=True}"
@@ -1025,6 +1040,9 @@
                                     Content="{ui:Text 'Exclude fiducial from NG'}"
                                     ToolTip="{ui:Text 'Keep the failure record; exclude it only from the PCB NG result'}"
                                     IsChecked="{Binding Settings.InspectionGantry.ExcludeFiducialFromNg, UpdateSourceTrigger=PropertyChanged}"/>
+                                <CheckBox IsEnabled="{Binding IsSettingsEditAllowed}" Margin="0,8,0,0"
+                                    Content="{ui:Text 'Skip 2D bolt photos'}"
+                                    IsChecked="{Binding Settings.InspectionGantry.SkipBoltPhotos, UpdateSourceTrigger=PropertyChanged}"/>
                                 <Grid Margin="0,12,0,0">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*"/>

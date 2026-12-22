@@ -4,11 +4,31 @@
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     xmlns:ui="clr-namespace:IBTM.UI"
+    xmlns:inspection="clr-namespace:IBTM.Inspection;assembly=IBTM.Inspection"
     mc:Ignorable="d"
     d:DataContext="{d:DesignInstance Type=ui:OperationViewModel, IsDesignTimeCreatable=False}"
     Width="{x:Static ui:MachineDiagramLayout.InspectionWidth}"
     Height="{x:Static ui:MachineDiagramLayout.PlanHeight}">
     <UserControl.Resources>
+        <Style x:Key="GripperJawStyle" TargetType="Border">
+            <Setter Property="Height" Value="5"/>
+            <Setter Property="Width" Value="62"/>
+            <Setter Property="CornerRadius" Value="2"/>
+            <Setter Property="Background" Value="{StaticResource AccentAmberBrush}"/>
+            <Style.Triggers>
+                <Trigger Property="Tag" Value="{x:Static inspection:NgTransferGripperState.Open}">
+                    <Setter Property="Background" Value="{StaticResource TextSecondaryBrush}"/>
+                </Trigger>
+                <Trigger Property="Tag" Value="{x:Static inspection:NgTransferGripperState.Closed}">
+                    <Setter Property="Margin" Value="0,9"/>
+                    <Setter Property="Background" Value="{StaticResource AccentGreenBrush}"/>
+                </Trigger>
+                <DataTrigger Binding="{Binding Signals.InputsAvailable}" Value="False">
+                    <Setter Property="Background" Value="{StaticResource AccentAmberBrush}"/>
+                    <Setter Property="Margin" Value="0,4"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
         <Style x:Key="BarcodeResultStyle" TargetType="TextBlock">
             <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}"/>
             <Style.Triggers>
@@ -118,6 +138,37 @@
                 </Grid>
             </StackPanel>
 
+        </Canvas>
+        <Canvas Panel.ZIndex="20" IsHitTestVisible="False" ClipToBounds="True">
+            <Grid Tag="{Binding NgPickupMapPosition}" Style="{StaticResource MovingToolStyle}"
+                Width="{StaticResource CarrierWidth}" Height="{StaticResource CarrierHeight}"
+                Canvas.Left="{x:Static ui:MachineDiagramLayout.GripperLeft}" Canvas.Top="{x:Static ui:MachineDiagramLayout.GripperTop}">
+                <Grid.RenderTransform>
+                    <TranslateTransform X="{Binding NgPickupMapPosition.X, FallbackValue=0}"
+                        Y="{Binding NgPickupMapPosition.Y, FallbackValue=0}"/>
+                </Grid.RenderTransform>
+                <ui:CarrierView Opacity="0.55"
+                    Visibility="{Binding Signals.Inputs[NgCarrierDetected].IsOn, Converter={StaticResource BoolToVis}, FallbackValue=Collapsed}"/>
+                <Grid Width="92">
+                    <Border Tag="{Binding Inspection.Motion.IsMoving}" Style="{StaticResource OverheadBodyStyle}"/>
+                    <Border Margin="4" Tag="{Binding Inspection.Lift}" Style="{StaticResource ToolLiftStyle}"/>
+                    <Border VerticalAlignment="Top" Tag="{Binding Inspection.Gripper}" Style="{StaticResource GripperJawStyle}"/>
+                    <Border VerticalAlignment="Bottom" Tag="{Binding Inspection.Gripper}" Style="{StaticResource GripperJawStyle}"/>
+                    <TextBlock Text="{ui:Text 'NG Pick'}" Style="{StaticResource MovingToolLabelStyle}" VerticalAlignment="Center"/>
+                </Grid>
+            </Grid>
+            <Grid Tag="{Binding InspectionCameraMapPosition}" Style="{StaticResource MovingToolStyle}">
+                <Grid.RenderTransform>
+                    <TranslateTransform X="{Binding InspectionCameraMapPosition.X, FallbackValue=0}"
+                        Y="{Binding InspectionCameraMapPosition.Y, FallbackValue=0}"/>
+                </Grid.RenderTransform>
+                <Border Tag="{Binding Inspection.Motion.IsMoving}" Style="{StaticResource OverheadBodyStyle}" CornerRadius="17"/>
+                <Ellipse Stroke="{StaticResource AccentBlueBrush}" StrokeThickness="2"/>
+                <Ellipse Margin="8" Stroke="{StaticResource TextPrimaryBrush}"/>
+                <Path Data="M 7,17 H 27 M 17,7 V 27" Stroke="{StaticResource TextPrimaryBrush}"/>
+                <TextBlock Text="{ui:Text 'Camera'}" Style="{StaticResource MovingToolLabelStyle}"
+                    HorizontalAlignment="Left" VerticalAlignment="Center" Margin="40,0,-80,0"/>
+            </Grid>
         </Canvas>
     </Grid>
 </UserControl>

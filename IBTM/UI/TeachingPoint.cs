@@ -307,6 +307,9 @@ public class TeachingPoint : ObservableObject
             case TeachingTarget.InspectionWaiting:
                 _settings.NgCarrierTransfer.WaitingPosition = position;
                 break;
+            case TeachingTarget.DataMatrix when Inspection?.Metadata is { } image:
+                image.Center = position;
+                break;
             case TeachingTarget.BoltReference:
                 var bolt = _definition.Bolt!;
                 (bolt.X, bolt.Y) = (position.X, position.Y);

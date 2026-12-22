@@ -3,13 +3,48 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-    xmlns:core="clr-namespace:IBTM.Core;assembly=IBTM.Core"
     xmlns:storage="clr-namespace:IBTM.Storage;assembly=IBTM.Storage"
     xmlns:ui="clr-namespace:IBTM.UI"
     mc:Ignorable="d"
     d:DataContext="{d:DesignInstance Type=ui:OperationViewModel, IsDesignTimeCreatable=False}"
     Background="{StaticResource AppBgBrush}" Unloaded="OnViewUnloaded">
     <UserControl.Resources>
+        <Style x:Key="InspectionNumber" TargetType="TextBlock">
+            <Setter Property="FontFamily" Value="Cascadia Mono, Consolas"/>
+            <Setter Property="FontSize" Value="15"/>
+            <Setter Property="TextAlignment" Value="Right"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Style.Triggers>
+                <Trigger Property="Tag" Value="NG">
+                    <Setter Property="Foreground" Value="{StaticResource AccentRedBrush}"/>
+                    <Setter Property="FontWeight" Value="Bold"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="InspectionVerdict" TargetType="TextBlock" BasedOn="{StaticResource ResultValueStyle}">
+            <Setter Property="Margin" Value="8,0,0,0"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+        <DataTemplate x:Key="InspectionBoltRowTemplate" DataType="{x:Type ui:InspectionBoltRow}">
+            <Border Padding="6,4" BorderBrush="{StaticResource DividerBrush}" BorderThickness="0,0,0,1">
+                <Grid TextElement.Foreground="{StaticResource TextPrimaryBrush}">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="104"/>
+                        <ColumnDefinition Width="74"/>
+                        <ColumnDefinition Width="60"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="46"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}" VerticalAlignment="Center"/>
+                    <TextBlock Grid.Column="1" Text="{Binding Torque, StringFormat=0.###, TargetNullValue=—}"
+                        Tag="{Binding FasteningVerdict}" Style="{StaticResource InspectionNumber}"/>
+                    <TextBlock Grid.Column="2" Text="{Binding FasteningVerdict}" Tag="{Binding FasteningVerdict}" Style="{StaticResource InspectionVerdict}"/>
+                    <TextBlock Grid.Column="3" Text="{Binding Height, StringFormat=0.000}"
+                        Tag="{Binding HeightVerdict}" Style="{StaticResource InspectionNumber}"/>
+                    <TextBlock Grid.Column="4" Text="{Binding HeightVerdict}" Tag="{Binding HeightVerdict}" Style="{StaticResource InspectionVerdict}"/>
+                </Grid>
+            </Border>
+        </DataTemplate>
         <DataTemplate x:Key="PcbHistoryCard" DataType="{x:Type storage:PcbRecord}">
             <StackPanel MinWidth="94" Margin="8,4">
                 <TextBlock Text="{Binding Number, StringFormat={ui:Text 'PCB {0}'}}" FontWeight="SemiBold"
@@ -71,100 +106,53 @@
             ClipToBounds="True">
             <ui:MachineDiagramView Margin="8"/>
         </Border>
-        <Border Grid.Row="1" Grid.Column="1" Margin="10,0,0,0" Padding="12"
-            Background="{StaticResource PanelBgBrush}">
-            <Grid>
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto"/>
-                    <RowDefinition Height="Auto"/>
-                    <RowDefinition Height="*"/>
-                    <RowDefinition Height="Auto"/>
-                    <RowDefinition Height="1.5*"/>
-                </Grid.RowDefinitions>
-                <TextBlock Text="{ui:Text 'Inspection Image'}" FontSize="16" FontWeight="SemiBold" Foreground="{StaticResource TextPrimaryBrush}"/>
-                <TextBlock Grid.Row="1" Margin="0,4,0,10" Text="{Binding InspectionImageCaption, TargetNullValue={ui:Text 'Waiting for inspection'}}"
-                    Foreground="{StaticResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis" ToolTip="{Binding InspectionImageCaption}"/>
-                <Border Grid.Row="2" Background="{StaticResource ImageBackgroundBrush}" ClipToBounds="True">
-                    <Image Source="{Binding InspectionImage}" Stretch="Uniform"/>
-                </Border>
-                <TextBlock Grid.Row="3" Margin="0,14,0,8" Text="{ui:Text 'Torque curves'}" FontSize="16" FontWeight="SemiBold"
-                    VerticalAlignment="Center" Foreground="{StaticResource TextPrimaryBrush}"/>
-                <Grid Grid.Row="4">
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="*"/>
-                    </Grid.RowDefinitions>
-                    <TextBlock TextTrimming="CharacterEllipsis" Foreground="{StaticResource TextSecondaryBrush}"
-                        ToolTip="{Binding RecentFastening.BoltName}" Margin="0,0,0,8">
-                        <TextBlock.Style>
-                            <Style TargetType="TextBlock">
-                                <Style.Triggers>
-                                    <DataTrigger Binding="{Binding RecentFastening}" Value="{x:Null}">
-                                        <Setter Property="Visibility" Value="Collapsed"/>
-                                    </DataTrigger>
-                                </Style.Triggers>
-                            </Style>
-                        </TextBlock.Style>
-                        <Run Text="{Binding RecentFastening.HeatSink, Converter={StaticResource UiTextConverter}, Mode=OneWay}"/>
-                        <Run Text=" "/><Run Text="{Binding RecentFastening.BoltName, Mode=OneWay}"/>
-                        <Run Text=" "/><Run Text="{Binding RecentFastening.Head, Converter={StaticResource UiTextConverter}, Mode=OneWay}"/>
-                        <Run Text=" "/><Run Text="{Binding RecentFastening.Result.Stage, Converter={StaticResource UiTextConverter}, Mode=OneWay}"/>
-                    </TextBlock>
-                    <Grid Grid.Row="1" Margin="0,0,0,10">
-                        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                        <TextBlock FontSize="22" FontWeight="SemiBold" VerticalAlignment="Center">
-                            <TextBlock.Style>
-                                <Style TargetType="TextBlock">
-                                    <Setter Property="Text" Value="—"/>
-                                    <Setter Property="Foreground" Value="{StaticResource TextMutedBrush}"/>
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding RecentFastening.Result.Success}" Value="True">
-                                            <Setter Property="Text" Value="OK"/>
-                                            <Setter Property="Foreground" Value="{StaticResource AccentGreenBrush}"/>
-                                        </DataTrigger>
-                                        <DataTrigger Binding="{Binding RecentFastening.Result.Success}" Value="False">
-                                            <Setter Property="Text" Value="NG"/>
-                                            <Setter Property="Foreground" Value="{StaticResource AccentRedBrush}"/>
-                                        </DataTrigger>
-                                        <DataTrigger Binding="{Binding RecentFastening.Result.Source}" Value="{x:Static core:BoltResultSource.Manual}">
-                                            <Setter Property="Text" Value="{ui:Text 'Manual completion'}"/>
-                                            <Setter Property="Foreground" Value="{StaticResource AccentGreenBrush}"/>
-                                        </DataTrigger>
-                                        <DataTrigger Binding="{Binding RecentFastening.Result.Source}" Value="{x:Static core:BoltResultSource.DryRun}">
-                                            <Setter Property="Text" Value="NG"/>
-                                            <Setter Property="Foreground" Value="{StaticResource AccentRedBrush}"/>
-                                        </DataTrigger>
-                                        <DataTrigger Binding="{Binding RecentFastening.Result.Source}" Value="{x:Static core:BoltResultSource.Interrupted}">
-                                            <Setter Property="Text" Value="{ui:Text 'Fastening interrupted'}"/>
-                                            <Setter Property="Foreground" Value="{StaticResource AccentRedBrush}"/>
-                                        </DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </TextBlock.Style>
-                        </TextBlock>
-                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                            <TextBlock Text="{ui:Text 'Torque'}" Foreground="{StaticResource TextMutedBrush}"
-                                VerticalAlignment="Center" Margin="12,0,8,0"/>
-                            <TextBlock Text="{Binding RecentFastening.Result.CompensatedTorque, StringFormat=0.###, TargetNullValue=—, FallbackValue=—}"
-                                FontSize="28" FontWeight="SemiBold" FontFamily="Cascadia Mono, Consolas"
-                                Foreground="{StaticResource TextPrimaryBrush}"/>
-                        </StackPanel>
-                        <TextBlock Grid.Row="1" Grid.ColumnSpan="2" HorizontalAlignment="Right" Margin="0,4,0,0"
-                            Foreground="{StaticResource TextMutedBrush}">
-                            <Run Text="{ui:Text 'Z feed distance (mm)'}"/><Run Text="  "/>
-                            <Run Text="{Binding RecentFastening.Result.ZFeedDistance, Mode=OneWay, StringFormat=0.###, TargetNullValue=—, FallbackValue=—}"
-                                FontWeight="SemiBold" FontFamily="Cascadia Mono, Consolas" Foreground="{StaticResource TextPrimaryBrush}"/>
-                        </TextBlock>
-                    </Grid>
-                    <ui:TorqueCurvePlot Grid.Row="2" Curve="{Binding RecentFastening.Result.TorqueCurve}"
-                        TorqueCompensationPercent="{Binding RecentFastening.Result.Controller.TorqueCompensationPercent}"
-                        TargetTorque="{Binding RecentFastening.Result.Controller.CompensatedTargetTorque}"
-                        ToolTip="{Binding RecentFastening.Result.TorqueCurveError}"/>
-                </Grid>
-            </Grid>
-        </Border>
+        <ItemsControl Grid.Row="1" Grid.Column="1" Margin="10,0,0,0" ItemsSource="{Binding InspectionPanels}">
+            <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate><UniformGrid Rows="2" Columns="1"/></ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+                <DataTemplate DataType="{x:Type ui:InspectionPcbPanel}">
+                    <Border Background="{StaticResource PanelBgBrush}" Padding="12,9" Margin="0,3">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="*"/>
+                            </Grid.RowDefinitions>
+                            <DockPanel>
+                                <TextBlock DockPanel.Dock="Right" Text="{Binding Status}" Tag="{Binding Status}"
+                                    Style="{StaticResource ResultValueStyle}" FontSize="17"/>
+                                <TextBlock Text="{Binding HeatSink, Converter={StaticResource UiTextConverter}}"
+                                    FontWeight="SemiBold" FontSize="16" Foreground="{StaticResource TextPrimaryBrush}"/>
+                            </DockPanel>
+                            <DockPanel Grid.Row="1" Margin="0,5,0,8">
+                                <TextBlock Text="{ui:Text 'Data Matrix'}" Foreground="{StaticResource TextMutedBrush}"
+                                    VerticalAlignment="Center" Margin="0,0,10,0"/>
+                                <TextBlock Text="{Binding Barcode, TargetNullValue=—}" ToolTip="{Binding Barcode}"
+                                    FontFamily="Cascadia Mono, Consolas" FontSize="15" TextTrimming="CharacterEllipsis"
+                                    Tag="{Binding BarcodeResult}" Style="{StaticResource ResultValueStyle}"/>
+                            </DockPanel>
+                            <Border Grid.Row="2" Background="{StaticResource EquipBgBrush}" Padding="6,4">
+                                <Grid TextElement.Foreground="{StaticResource TextSecondaryBrush}">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="104"/>
+                                        <ColumnDefinition Width="134"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="{ui:Text 'Bolt'}"/>
+                                    <TextBlock Grid.Column="1" Text="{ui:Text 'Final torque'}" TextAlignment="Center"/>
+                                    <TextBlock Grid.Column="2" Text="LVDT (mm)" HorizontalAlignment="Right" Margin="0,0,28,0"/>
+                                </Grid>
+                            </Border>
+                            <ScrollViewer Grid.Row="3" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                                <ItemsControl ItemsSource="{Binding Bolts}" ItemTemplate="{StaticResource InspectionBoltRowTemplate}"/>
+                            </ScrollViewer>
+                        </Grid>
+                    </Border>
+                </DataTemplate>
+            </ItemsControl.ItemTemplate>
+        </ItemsControl>
         <Border Grid.Row="1" Grid.Column="1" Margin="10,0,0,0" Padding="10"
             Background="{StaticResource PanelBgBrush}" BorderBrush="{StaticResource AccentRedBrush}" BorderThickness="2"
             Visibility="{Binding HasAlarm, Converter={StaticResource BoolToVis}}">

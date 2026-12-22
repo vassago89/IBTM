@@ -1,5 +1,7 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Windows.Media.Imaging;
 using IBTM.Core;
 using IBTM.Inspection;
 
@@ -27,6 +29,12 @@ public sealed class InspectionPoint
     public CarrierImageTile? Metadata => _recipe.FindInspectionImage(HeatSink, Bolt?.Id);
 
     public AxisPosition? Position => IsDataMatrix ? Metadata?.Center : Bolt!.InspectionPosition;
+
+    public PixelRegion GetDataMatrixRegion(BitmapSource image)
+    {
+        return Metadata?.Region ?? PixelRegion.CenteredSquare(image.PixelWidth, image.PixelHeight,
+            Math.Min(image.PixelWidth, image.PixelHeight) / 4);
+    }
 
     public string PositionLabel
     {

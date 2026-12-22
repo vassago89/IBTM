@@ -651,14 +651,20 @@ Operation failed Check controller status</value>
   <data name="fastening ok" xml:space="preserve">
     <value>Fastening OK</value>
   </data>
-  <data name="fastening result timeout (s)" xml:space="preserve">
-    <value>Fastening result timeout (s)</value>
+  <data name="ipm pre-tightening timeout (s)" xml:space="preserve">
+    <value>IPM pre-tightening timeout (s)</value>
+  </data>
+  <data name="final tightening timeout (s)" xml:space="preserve">
+    <value>Final tightening timeout (s)</value>
   </data>
   <data name="fastening time" xml:space="preserve">
     <value>Fastening Time</value>
   </data>
-  <data name="fastening timeout must be greater than 0 s." xml:space="preserve">
-    <value>Fastening result timeout: enter more than 0 s</value>
+  <data name="ipm pre-tightening timeout must be greater than 0 s." xml:space="preserve">
+    <value>IPM pre-tightening timeout must be greater than 0 s</value>
+  </data>
+  <data name="final tightening timeout must be greater than 0 s." xml:space="preserve">
+    <value>Final tightening timeout must be greater than 0 s</value>
   </data>
   <data name="fastening..." xml:space="preserve">
     <value>Fastening</value>
@@ -875,9 +881,6 @@ Operation failed Check controller status</value>
   </data>
   <data name="inspection heat sink 2 present" xml:space="preserve">
     <value>Inspection Heat Sink 2 Present</value>
-  </data>
-  <data name="inspection image" xml:space="preserve">
-    <value>Inspection Image</value>
   </data>
   <data name="inspection images" xml:space="preserve">
     <value>Inspection images</value>
@@ -2488,9 +2491,6 @@ Speed   Configured axis speed</value>
   <data name="{0} unlinked image(s) excluded." xml:space="preserve">
     <value>Skipped {0} images with no inspection point</value>
   </data>
-  <data name="{0} · data matrix" xml:space="preserve">
-    <value>{0} Data Matrix</value>
-  </data>
   <data name="{0} · multiple reference images" xml:space="preserve">
     <value>{0} Multiple reference images</value>
   </data>
@@ -3003,6 +3003,7 @@ COMPLETE: finish</value>
   <data name="motion refresh interval (ms, all units)" xml:space="preserve">
     <value>Refresh interval (ms)</value>
   </data>
+  <data name="final torque" xml:space="preserve"><value>Final torque</value></data>
   <data name="pre-tightening" xml:space="preserve">
     <value>Pre-tightening</value>
   </data>
@@ -3089,9 +3090,6 @@ COMPLETE: finish</value>
   </data>
   <data name=" · dilate off" xml:space="preserve">
     <value> Dilate OFF</value>
-  </data>
-  <data name="close doors before starting." xml:space="preserve">
-    <value>Close doors before starting</value>
   </data>
   <data name="wait for the current operation to finish." xml:space="preserve">
     <value>Operation in progress</value>
@@ -3389,7 +3387,7 @@ Supply: PCB 1, travel Z</value>
   <data name="save inspection settings" xml:space="preserve"><value>Save inspection settings</value></data>
   <data name="select an image" xml:space="preserve"><value>Select image</value></data>
   <data name="barcode not read" xml:space="preserve"><value>Barcode not read</value></data>
-  <data name="placement ipm delay (s)" xml:space="preserve"><value>Placement IPM delay (s)</value></data>
+  <data name="placement ipm delay (s)" xml:space="preserve"><value>Delay after lowering placement IPM (s)</value></data>
   <data name="transfer &amp; placement" xml:space="preserve"><value>Transfer &amp; placement</value></data>
   <data name="fastening z feed" xml:space="preserve"><value>Fastening Z feed</value></data>
   <data name="stop z feed when fastening completes" xml:space="preserve"><value>Stop Z feed when fastening completes</value></data>
@@ -3411,6 +3409,7 @@ Supply: PCB 1, travel Z</value>
   <data name="start ipm pre-tightening after head down" xml:space="preserve"><value>Start IPM pre-tightening after the head is down</value></data>
   <data name="keep pickup head up during ipm pre-tightening" xml:space="preserve"><value>Keep pickup head up during IPM pre-tightening</value></data>
   <data name="start ipm pre-tightening at start z" xml:space="preserve"><value>Start IPM pre-tightening at start Z</value></data>
+  <data name="continue after ipm pre-tightening ng and judge by final tightening only" xml:space="preserve"><value>Continue after IPM pre-tightening NG and judge by final tightening only</value></data>
   <data name="lower the head at final z for ipm final tightening" xml:space="preserve"><value>IPM final tightening · Lower head at final Z</value></data>
   <data name="start → start z + descent distance → cylinder down" xml:space="preserve"><value>START → Start Z + descent distance → Cylinder down</value></data>
   <data name="ipm final tightening ended before cylinder actuation." xml:space="preserve"><value>IPM final tightening ended before cylinder actuation</value></data>
@@ -3534,6 +3533,7 @@ Supply: PCB 1, travel Z</value>
   <data name="set camera resolution" xml:space="preserve"><value>Enter the camera resolution in Settings → Camera · LVDT · lighting</value></data>
   <data name="enter a positive camera resolution" xml:space="preserve"><value>Enter a positive camera resolution</value></data>
   <data name="exclude fiducial from ng" xml:space="preserve"><value>Exclude fiducial failures from NG</value></data>
+  <data name="skip 2d bolt photos" xml:space="preserve"><value>Skip 2D bolt photos</value></data>
   <data name="failed · alignment not applied" xml:space="preserve"><value>Failed · alignment not applied</value></data>
   <data name="keep the failure record; exclude it only from the pcb ng result" xml:space="preserve"><value>Keep the failure record; exclude it only from the PCB NG result</value></data>
   <data name="applied" xml:space="preserve"><value>Applied</value></data>

@@ -5,7 +5,6 @@
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     xmlns:sys="clr-namespace:System;assembly=System.Runtime"
     xmlns:ui="clr-namespace:IBTM.UI"
-    xmlns:app="clr-namespace:IBTM"
     mc:Ignorable="d"
     d:DataContext="{d:DesignInstance Type=ui:MainViewModel, IsDesignTimeCreatable=False}"
     Title=""
@@ -379,40 +378,6 @@
             <Border Grid.Row="3" Background="{StaticResource PanelBgBrush}" BorderBrush="{StaticResource DividerBrush}"
                 BorderThickness="0,1,0,0">
                 <Grid Margin="16,0">
-                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Center">
-                        <StackPanel.Style>
-                            <Style TargetType="StackPanel">
-                                <Setter Property="Visibility" Value="Collapsed"/>
-                                <Style.Triggers>
-                                    <MultiDataTrigger>
-                                        <MultiDataTrigger.Conditions>
-                                            <Condition Binding="{Binding SelectedPage}" Value="{x:Static ui:AppPage.Operation}"/>
-                                            <Condition Binding="{Binding Operation.StartBlocked}" Value="True"/>
-                                        </MultiDataTrigger.Conditions>
-                                        <Setter Property="Visibility" Value="Visible"/>
-                                    </MultiDataTrigger>
-                                </Style.Triggers>
-                            </Style>
-                        </StackPanel.Style>
-                        <Ellipse Width="10" Height="10" Margin="0,0,8,0" Fill="{StaticResource AccentAmberBrush}"/>
-                        <TextBlock VerticalAlignment="Center" Foreground="{StaticResource AccentAmberBrush}" FontSize="15" FontWeight="SemiBold">
-                            <TextBlock.Style>
-                                <Style TargetType="TextBlock">
-                                    <Setter Property="Text" Value="{Binding Operation.StartBlock, Converter={StaticResource UiTextConverter}}"/>
-                                    <Style.Triggers>
-                                        <MultiDataTrigger>
-                                            <MultiDataTrigger.Conditions>
-                                                <Condition Binding="{Binding Operation.StartBlock}" Value="{x:Static app:StartBlockReason.DoorOpen}"/>
-                                                <Condition Binding="{Binding Operation.State.Alarm}" Value="{x:Static app:MachineAlarm.None}"/>
-                                            </MultiDataTrigger.Conditions>
-                                            <Setter Property="Text" Value="{ui:Text 'Close doors before starting.'}"/>
-                                        </MultiDataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </TextBlock.Style>
-                        </TextBlock>
-                    </StackPanel>
-
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
                         <StackPanel Orientation="Horizontal">
                             <StackPanel.Style>
@@ -434,16 +399,12 @@
                                             <DataTrigger Binding="{Binding Operation.State.IsRunning}" Value="True">
                                                 <Setter Property="IsEnabled" Value="False"/>
                                             </DataTrigger>
-                                            <MultiDataTrigger>
-                                                <MultiDataTrigger.Conditions>
-                                                    <Condition Binding="{Binding Operation.MachineDisplayState}"
-                                                        Value="{x:Static ui:MachineDisplayState.Ready}"/>
-                                                    <Condition Binding="{Binding Operation.StartBlocked}" Value="False"/>
-                                                </MultiDataTrigger.Conditions>
+                                            <DataTrigger Binding="{Binding Operation.MachineDisplayState}"
+                                                Value="{x:Static ui:MachineDisplayState.Ready}">
                                                 <Setter Property="Background" Value="{StaticResource AccentBlueBrush}"/>
                                                 <Setter Property="BorderBrush" Value="{StaticResource AccentBlueBrush}"/>
                                                 <Setter Property="Foreground" Value="White"/>
-                                            </MultiDataTrigger>
+                                            </DataTrigger>
                                         </Style.Triggers>
                                     </Style>
                                 </Button.Style>

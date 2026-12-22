@@ -72,7 +72,9 @@ public sealed class HeightInspectionTests
     [InlineData(false, false)]
     [InlineData(true, false)]
     [InlineData(true, true)]
-    public async Task EachPcbMeasuresItsOwnPlaneThenBoltsWithProbeRetractedBetweenMoves(bool failSecondMark, bool excludeFromNg)
+    [InlineData(false, false, true)]
+    public async Task EachPcbMeasuresItsOwnPlaneThenBoltsWithProbeRetractedBetweenMoves(
+        bool failSecondMark, bool excludeFromNg, bool skipBoltPhotos = false)
     {
         var io = new VirtualIoService(Outputs(new NgCarrierTransferHardwareSettings(),
             new InspectionGantryHardwareSettings()), new());
@@ -82,6 +84,7 @@ public sealed class HeightInspectionTests
             ProbeOffsetX = 2.5, ProbeOffsetY = -1.5, ExcludeDataMatrixFromNg = true,
             CameraResolution = 0.1,
             ExcludeFiducialFromNg = excludeFromNg,
+            SkipBoltPhotos = skipBoltPhotos,
         };
         using var motion = new VirtualMotionService(settings.Motion, new(), hasZ: false);
         motion.Initialize();
@@ -204,8 +207,8 @@ public sealed class HeightInspectionTests
             failSecondMark ? (5.5, 2.5) : (6.5, 2),
             (23.5, -2), (23.5, 8), (13.5, -2), (19.5, 1),
         }.SelectMany(position => new[] { position, position }), measuredAt);
-        Assert.Contains(bolt1.Id, photos);
-        Assert.Contains(bolt2.Id, photos);
+        Guid?[] expectedPhotos = skipBoltPhotos ? [null, null] : [null, bolt1.Id, null, bolt2.Id];
+        Assert.Equal(expectedPhotos, photos);
         var first = work.GetAssembly(HeatSinkSlot.HeatSink1);
         var second = work.GetAssembly(HeatSinkSlot.HeatSink2);
         Assert.Equal(10, first.HeightReference!.Point1.Value);
