@@ -8220,7 +8220,7 @@ public sealed class MachineLifecycleTests
             return Task.CompletedTask;
         }
 
-        public Task SelectPresetAsync(ushort preset, CancellationToken cancellationToken = default)
+        public Task SelectPresetAsync(ushort preset, CancellationToken cancellationToken = default, bool resetOnAlarm = true)
         {
             return Task.CompletedTask;
         }
@@ -8288,7 +8288,7 @@ public sealed class MachineLifecycleTests
             return ReadinessReleased.Task.WaitAsync(cancellationToken);
         }
 
-        public Task SelectPresetAsync(ushort preset, CancellationToken cancellationToken = default)
+        public Task SelectPresetAsync(ushort preset, CancellationToken cancellationToken = default, bool resetOnAlarm = true)
         {
             throw new NotSupportedException();
         }

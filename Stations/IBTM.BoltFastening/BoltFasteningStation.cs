@@ -17,6 +17,7 @@ namespace IBTM.BoltFastening;
 
 public sealed class BoltFasteningStation : AutoUnit
 {
+    private const ushort TorqueLimitError = 335;
     private readonly BoltFeederUnit _feeder;
     private readonly IXyMotion _motion;
     private readonly BoltFasteningSettings _settings;
@@ -268,6 +269,10 @@ public sealed class BoltFasteningStation : AutoUnit
                     if (preliminaryPreset != _settings.PickupFinalPreset)
                         torqueCompensations[(FasteningHead.Pickup, _settings.PickupFinalPreset)] =
                             await PickupHead.ReadTorqueCompensationAsync(_settings.PickupFinalPreset, cancellationToken);
+                    var repeatPreset = _settings.PickupRetighteningPreset;
+                    if (_settings.IpmRetighteningCount > 0 && !torqueCompensations.ContainsKey((FasteningHead.Pickup, repeatPreset)))
+                        torqueCompensations[(FasteningHead.Pickup, repeatPreset)] =
+                            await PickupHead.ReadTorqueCompensationAsync(repeatPreset, cancellationToken);
                 }
                 if (_units.ShootingBoltFeeder
                     && (selectedBolts is null || _recipes.Current.Pcb.BoltPoints.Any(
@@ -532,8 +537,6 @@ public sealed class BoltFasteningStation : AutoUnit
                     var stage = _runBolts![_boltIndex].Stage;
                     var isPreliminary = stage == BoltFasteningStage.Preliminary;
                     var isFinal = stage == BoltFasteningStage.Final;
-                    var cylinderPress = isFinal && _settings.PickupFinalCylinderPress;
-                    var headDownAtStartZ = isFinal && !cylinderPress;
                     var toolHead = bolt.Head;
                     var feedDistance = isPreliminary ? bolt.PreliminaryFeedDistance : bolt.FeedDistance;
                     var assembly = Station.GetAssembly(job, bolt.HeatSink);
@@ -555,8 +558,7 @@ public sealed class BoltFasteningStation : AutoUnit
                     _log?.LogInformation("Bolt timing {Job}/{Bolt}: begin, PCB={Pcb}, head={Head}, safe Z={SafeZ}.",
                         job.Id, bolt.Id, bolt.HeatSink, toolHead, _settings.SafeZ);
                     var feeding = !isFinal && _units.IsBoltFeederEnabled(bolt.Head);
-                    var approachPending = cylinderPress
-                        || feeding && !(isPreliminary && _settings.PickupPreliminaryStartAfterHeadDown);
+                    var approachPending = feeding && !(isPreliminary && _settings.PickupPreliminaryStartAfterHeadDown);
                     var lowerHead = !(isPreliminary && _settings.PickupPreliminaryKeepHeadUp);
                     var pickup = toolHead == FasteningHead.Pickup;
                     var head = toolHead == FasteningHead.Pickup ? PickupHead : ShootingHead;
@@ -696,7 +698,7 @@ public sealed class BoltFasteningStation : AutoUnit
                         default:
                             throw new ArgumentOutOfRangeException(nameof(bolt.Head));
                     }
-                    if (!headDownAtStartZ)
+                    if (!isFinal)
                         await PositionCylindersAtXyAsync(tableDown: pickup, pickupHeadDown: false, token);
                     _log?.LogInformation("Bolt timing {Job}/{Bolt}: preparation ready, elapsed={ElapsedMs:F1} ms, feeding={Feeding}.",
                         job.Id, bolt.Id, Stopwatch.GetElapsedTime(cycleStarted).TotalMilliseconds, feeding);
@@ -711,7 +713,7 @@ public sealed class BoltFasteningStation : AutoUnit
                     {
                         if (feedStartZ is { } startZ)
                             return _motion.Position.Z - startZ;
-                        return approachPending && !cylinderPress ? 0 : null;
+                        return approachPending ? 0 : null;
                     }
 
                     void TrackStart(OutputIo output, bool on)
@@ -728,7 +730,7 @@ public sealed class BoltFasteningStation : AutoUnit
                         using (var fastening = CancellationTokenSource.CreateLinkedTokenSource(token))
                         {
                             string? feedbackError = null;
-                            StationCylinderState? expectedHead = headDownAtStartZ
+                            StationCylinderState? expectedHead = isFinal
                                 ? StationCylinderState.Down : StationCylinderState.Up;
                             var headDownOutput = pickup ? OutputIo.PickupHeadDown : OutputIo.ShootingHeadDown;
                             var otherHeadDownOutput = pickup ? OutputIo.ShootingHeadDown : OutputIo.PickupHeadDown;
@@ -744,26 +746,6 @@ public sealed class BoltFasteningStation : AutoUnit
                                     || (pickup ? ShootingHeadPosition : PickupHeadPosition) != StationCylinderState.Up
                                     || (expectedHead.HasValue && (pickup ? PickupHeadPosition : ShootingHeadPosition) != expectedHead))
                                     OperationCancellation.CancelIfNotDisposed(fastening);
-                            }
-
-                            if (headDownAtStartZ)
-                                feedStartZ = _motion.Position.Z;
-
-                            async Task PressPickupFinalAsync(CancellationToken pressToken)
-                            {
-                                var targetZ = fasteningPosition.Z + feedDistance;
-                                await MoveZAsync(targetZ, pressToken);
-                                CheckFasteningFeedback();
-                                pressToken.ThrowIfCancellationRequested();
-                                if (!Io.GetOutput(OutputIo.PickupTableDown) || Io.GetOutput(OutputIo.ShootingHeadDown))
-                                    throw new MotionInterlockException(UiText.Get("Fastening head or table feedback was lost."));
-
-                                // Contact can stop the cylinder short of its down sensor. Hantas judges the press.
-                                expectedHead = null;
-                                Io.SetOutput(OutputIo.PickupHeadDown, true);
-                                approachPending = false;
-                                _log?.LogInformation("Bolt {Bolt}: IPM final cylinder press at Z={Z}, start Z={StartZ}.",
-                                    bolt.Id, targetZ, fasteningPosition.Z);
                             }
 
                             async Task ApproachBoltAsync(CancellationToken approachToken)
@@ -790,7 +772,7 @@ public sealed class BoltFasteningStation : AutoUnit
                                     bolt.Id, fasteningPosition.Z, Stopwatch.GetElapsedTime(started, headStarted).TotalMilliseconds,
                                     toolHead, expectedHead, Stopwatch.GetElapsedTime(headStarted).TotalMilliseconds);
                             }
-                            Task FeedZAsync(CancellationToken feedToken)
+                            Task FeedZAsync(double targetZ, CancellationToken feedToken)
                             {
                                 feedToken.ThrowIfCancellationRequested();
                                 var accelerationSeconds = _settings.FeedAccelerationSeconds
@@ -804,10 +786,10 @@ public sealed class BoltFasteningStation : AutoUnit
                                     ? 2 * feedDistance * rampSeconds / (feedSeconds * feedSeconds)
                                     : feedDistance / (feedSeconds - rampSeconds / 2);
                                 _log?.LogInformation(
-                                    "Bolt {Bolt}, {Head}: RUN ON; Z feed +{Distance} mm in {Seconds} s; "
+                                    "Bolt {Bolt}, {Head}: Z feed to {TargetZ} (+{Distance} mm) in {Seconds} s; "
                                         + "speed={Speed} mm/s; acceleration={Acceleration} s; deceleration={Deceleration} s.",
-                                    bolt.Id, toolHead, feedDistance, feedSeconds, velocity, accelerationSeconds, decelerationSeconds);
-                                return _motion.MoveAxisAsync(MotionAxis.Z, feedStartZ!.Value + feedDistance,
+                                    bolt.Id, toolHead, targetZ, feedDistance, feedSeconds, velocity, accelerationSeconds, decelerationSeconds);
+                                return _motion.MoveAxisAsync(MotionAxis.Z, targetZ,
                                     velocity, feedToken, accelerationSeconds, decelerationSeconds);
                             }
 
@@ -816,18 +798,16 @@ public sealed class BoltFasteningStation : AutoUnit
                                 result = received with
                                 {
                                     Stage = stage,
+                                    MaximumTorque = isPreliminary ? bolt.PreliminaryMaximumTorque : bolt.MaximumTorque,
                                     IsPreliminaryNgExcluded = isPreliminary && _settings.PickupFinalResultOnly && !approachPending
                                         && (received.IsFasteningTimeout
                                             || received.Controller?.StatusCode == (ushort)AdcEventStatus.FasteningNg),
                                 };
                                 if (approachPending)
                                 {
-                                    var error = stage switch
-                                    {
-                                        BoltFasteningStage.Final => UiText.Get("IPM final tightening ended before cylinder actuation."),
-                                        BoltFasteningStage.Preliminary when !lowerHead => UiText.Get("Fastening ended before reaching the start Z position."),
-                                        _ => UiText.Get("Fastening ended before Z descent and head down completed."),
-                                    };
+                                    var error = lowerHead
+                                        ? UiText.Get("Fastening ended before Z descent and head down completed.")
+                                        : UiText.Get("Fastening ended before reaching the start Z position.");
                                     result = result with
                                     {
                                         Success = false,
@@ -841,45 +821,96 @@ public sealed class BoltFasteningStation : AutoUnit
                             try
                             {
                                 CheckFasteningFeedback();
-                                Func<CancellationToken, Task>? approach = null;
-                                if (cylinderPress)
-                                    approach = PressPickupFinalAsync;
-                                else if (approachPending)
-                                    approach = ApproachBoltAsync;
-                                else if (!isFinal)
+                                if (!isFinal && !approachPending)
                                     await ApproachBoltAsync(fastening.Token);
-                                var delayStarted = Stopwatch.GetTimestamp();
                                 var startDelayMilliseconds = bolt.Head == FasteningHead.Shooting
                                     ? _settings.ShootingPcbStartDelayMilliseconds
                                     : isPreliminary ? _settings.PickupPreliminaryStartDelayMilliseconds
                                         : _settings.PickupFinalStartDelayMilliseconds;
-                                if (startDelayMilliseconds > 0)
-                                    await Task.Delay(startDelayMilliseconds, fastening.Token);
-                                var delayFinished = Stopwatch.GetTimestamp();
                                 var dryRunMilliseconds = !_units.IsBoltFeederEnabled(bolt.Head)
                                     ? _settings.DryRunMilliseconds : 0;
-                                _log?.LogInformation(
-                                    "Bolt {Head}, {HeatSink}, point {Bolt}: starting {Controller}; dry run={DryRunMilliseconds} ms (0=wait for fastening result); "
-                                        + "start delay configured={StartDelayMs} ms, actual={ActualDelayMs:F1} ms.",
-                                    toolHead, bolt.HeatSink, bolt.Id, head.GetType().Name, dryRunMilliseconds,
-                                    startDelayMilliseconds, Stopwatch.GetElapsedTime(delayStarted, delayFinished).TotalMilliseconds);
-                                var started = Stopwatch.GetTimestamp();
-                                var completed = await head.TightenAsync(
-                                    fastening.Token,
-                                    !cylinderPress && feedDistance > 0 ? FeedZAsync : null,
-                                    dryRunMilliseconds, RecordControllerResult,
-                                    torqueCompensations.TryGetValue((toolHead, preset), out var compensation) ? compensation : null,
-                                    stopFeedOnCompletion: _settings.StopZFeedOnCompletion,
-                                    approachAsync: approach,
-                                    stage: stage);
-                                _log?.LogInformation("Bolt timing {Bolt}: controller START/result/STOP, elapsed={ElapsedMs:F1} ms, controller time={ControllerMs} ms.",
-                                    bolt.Id, Stopwatch.GetElapsedTime(started).TotalMilliseconds, completed.Controller?.FasteningTimeMilliseconds);
-                                if (result is null)
-                                    RecordControllerResult(completed);
+                                // IPM finals run in reverse recipe order, so the first IPM on each PCB finishes last.
+                                var extraRuns = isFinal && _settings.IpmRetighteningCount > 0
+                                    && _recipes.Current.Pcb.GetFasteningPoints(_settings.FirstFasteningHead)
+                                        .First(point => point.HeatSink == bolt.HeatSink && point.Head == FasteningHead.Pickup).Id == bolt.Id
+                                    ? _settings.IpmRetighteningCount : 0;
+                                BoltResult completed;
+                                for (var run = 0; ; run++)
+                                {
+                                    if (run > 0)
+                                    {
+                                        result = null;
+                                        feedStartZ = null;
+                                        Station.RequireCurrentJob(job);
+                                        CheckFasteningFeedback();
+                                        fastening.Token.ThrowIfCancellationRequested();
+                                        if (!_motion.IsReady || _motion.IsMoving || !Io.GetOutput(OutputIo.PickupTableDown)
+                                            || !Io.GetOutput(OutputIo.PickupHeadDown) || Io.GetOutput(OutputIo.ShootingHeadDown))
+                                            throw new MotionInterlockException(UiText.Get("Fastening head or table feedback was lost."));
+                                        _log?.LogInformation("Bolt {Bolt}: IPM retightening {Run}/{Count}, start Z={Z}.",
+                                            bolt.Id, run, extraRuns, fasteningPosition.Z);
+                                        if (feedDistance > 0)
+                                            await MoveZAsync(fasteningPosition.Z, fastening.Token);
+                                        if (preset != _settings.PickupRetighteningPreset)
+                                        {
+                                            preset = _settings.PickupRetighteningPreset;
+                                            await head.SelectPresetAsync(preset, fastening.Token, resetOnAlarm: false);
+                                            _presetStage = BoltFasteningStage.Retightening;
+                                        }
+                                        fastening.Token.ThrowIfCancellationRequested();
+                                        if (Io.GetOutput(OutputIo.PickupBoltStart))
+                                            throw new MotionInterlockException(UiText.Get("Turn START OFF before fastening."));
+                                        feedStartZ = _motion.Position.Z;
+                                        if (feedDistance > 0)
+                                            await FeedZAsync(fasteningPosition.Z + feedDistance, fastening.Token);
+                                    }
+                                    var delayStarted = Stopwatch.GetTimestamp();
+                                    if (startDelayMilliseconds > 0)
+                                        await Task.Delay(startDelayMilliseconds, fastening.Token);
+                                    fastening.Token.ThrowIfCancellationRequested();
+                                    if (isFinal && run == 0)
+                                        feedStartZ = _motion.Position.Z;
+                                    _log?.LogInformation(
+                                        "Bolt {Head}, {HeatSink}, point {Bolt}: starting {Controller}; dry run={DryRunMilliseconds} ms (0=wait for fastening result); "
+                                            + "start delay configured={StartDelayMs} ms, actual={ActualDelayMs:F1} ms.",
+                                        toolHead, bolt.HeatSink, bolt.Id, head.GetType().Name, dryRunMilliseconds,
+                                        startDelayMilliseconds, Stopwatch.GetElapsedTime(delayStarted).TotalMilliseconds);
+                                    ushort? compensation = torqueCompensations.TryGetValue((toolHead, preset), out var percent) ? percent : null;
+                                    var started = Stopwatch.GetTimestamp();
+                                    completed = await head.TightenAsync(
+                                        fastening.Token,
+                                        run == 0 && feedDistance > 0
+                                            ? feedToken => FeedZAsync(feedStartZ!.Value + feedDistance, feedToken) : null,
+                                        dryRunMilliseconds, RecordControllerResult, compensation,
+                                        stopFeedOnCompletion: _settings.StopZFeedOnCompletion,
+                                        approachAsync: approachPending ? ApproachBoltAsync : null,
+                                        stage: run == 0 ? stage : BoltFasteningStage.Retightening);
+                                    _log?.LogInformation("Bolt timing {Bolt}: controller START/result/STOP, elapsed={ElapsedMs:F1} ms, controller time={ControllerMs} ms.",
+                                        bolt.Id, Stopwatch.GetElapsedTime(started).TotalMilliseconds, completed.Controller?.FasteningTimeMilliseconds);
+                                    if (result is null)
+                                        RecordControllerResult(completed);
+                                    if (run >= extraRuns || result is not { Success: true, Source: BoltResultSource.Controller })
+                                        break;
+                                }
                                 completed = result! with { RecordedAt = result!.RecordedAt ?? DateTimeOffset.Now };
                                 result = completed;
                                 if (approachPending)
                                     throw new MotionInterlockException(completed.Error!);
+                                // Judge the recorded stage only. A controller NG must not initiate another RUN.
+                                if (_settings.AcceptTorqueError335AtOrAboveTarget
+                                    && completed is { Success: false, Source: BoltResultSource.Controller }
+                                    && completed.Controller is { ErrorCode: TorqueLimitError, CompensatedTargetTorque: > 0 } adc
+                                    && adc.Preset == preset && adc.DirectionCode == (ushort)AdcDirection.Fastening
+                                    && (AdcEventStatus)adc.StatusCode is AdcEventStatus.FasteningNg or AdcEventStatus.Error
+                                    && completed.CompensatedTorque >= adc.CompensatedTargetTorque)
+                                {
+                                    _log?.LogInformation(
+                                        "Bolt {Bolt} {Stage}: ADC 335, program OK, torque={Torque}, target={Target}, maximum={Maximum}, exceeded={Exceeded}.",
+                                        bolt.Id, stage, completed.CompensatedTorque, adc.CompensatedTargetTorque,
+                                        completed.MaximumTorque, completed.IsMaximumTorqueExceeded);
+                                    completed = completed with { Success = true, IsPreliminaryNgExcluded = false };
+                                    result = completed;
+                                }
                                 _log?.LogInformation(
                                     "Bolt {Head}, {HeatSink}, point {Bolt}: cycle completed; success={Success}, source={Source}, error={Error}.",
                                     toolHead, bolt.HeatSink, bolt.Id, completed.Success, completed.Source, completed.Error);
@@ -910,7 +941,7 @@ public sealed class BoltFasteningStation : AutoUnit
                             var nextBolt = _boltIndex + 1 < _runBolts!.Length ? _runBolts[_boltIndex + 1].Bolt : null;
                             var nextIsPickupFinal = nextBolt is { Head: FasteningHead.Pickup }
                                 && (isFinal || nextBolt.Id == bolt.Id);
-                            if (nextIsPickupFinal && !_settings.PickupFinalCylinderPress)
+                            if (nextIsPickupFinal)
                             {
                                 await SetVacuumAsync(toolHead, false, token);
                                 await MoveZAsync(_settings.SafeZ, token);
@@ -921,7 +952,7 @@ public sealed class BoltFasteningStation : AutoUnit
                                 var nextShootingBolt = _units.ShootingBoltFeeder
                                     && nextBolt is { Head: FasteningHead.Shooting } ? nextBolt.Id : (Guid?)null;
                                 await ClearHeadAsync(toolHead, token, nextShootingBolt,
-                                    retractZ: nextBolt is null ? 0 : _settings.SafeZ, keepPickupTableDown: nextIsPickupFinal);
+                                    retractZ: nextBolt is null ? 0 : _settings.SafeZ);
                             }
                         }
                         catch (Exception exception)
@@ -994,7 +1025,7 @@ public sealed class BoltFasteningStation : AutoUnit
                             var recordStarted = Stopwatch.GetTimestamp();
                             assembly.RecordBolt(bolt.Head, bolt.Id, result);
                             resultReceived?.Invoke(bolt, result);
-                            _log?.LogInformation("Bolt {Bolt}: stage={Stage}, controller OK={Success}, turns={Turns}, preliminary NG excluded={Excluded}.",
+                            _log?.LogInformation("Bolt {Bolt}: stage={Stage}, program OK={Success}, turns={Turns}, preliminary NG excluded={Excluded}.",
                                 bolt.Id, stage, result.Success, result.TotalTurns, result.IsPreliminaryNgExcluded);
                             _log?.LogInformation("Bolt timing {Job}/{Bolt}: result published, elapsed={ElapsedMs:F1} ms.",
                                 job.Id, bolt.Id, Stopwatch.GetElapsedTime(recordStarted).TotalMilliseconds);
@@ -1189,7 +1220,7 @@ public sealed class BoltFasteningStation : AutoUnit
 
     private async Task ClearHeadAsync(
         FasteningHead head, CancellationToken cancellationToken, Guid? nextShootingBolt = null,
-        double? retractZ = null, bool keepPickupTableDown = false)
+        double? retractZ = null)
     {
         var targetZ = retractZ ?? _settings.SafeZ;
         var boltId = ActiveBolt?.Id;
@@ -1206,7 +1237,7 @@ public sealed class BoltFasteningStation : AutoUnit
         if (moving.IsCompleted)
             await moving;
         var headStarted = Stopwatch.GetTimestamp();
-        var raising = head == FasteningHead.Pickup && !keepPickupTableDown
+        var raising = head == FasteningHead.Pickup
             ? Task.WhenAll(RaiseCylindersAsync(clearance.Token),
                 Io.SetOutputAndWaitAsync(OutputIo.PickupTableDown, false, clearance.Token))
             : RaiseCylindersAsync(clearance.Token);
@@ -1526,8 +1557,7 @@ public sealed class BoltFasteningStation : AutoUnit
     private async Task MovePickupAsync(AxisPosition position, BoltFasteningStage? boltStage, CancellationToken cancellationToken)
     {
         var atFeeder = boltStage is null;
-        var keepHeadUp = boltStage == BoltFasteningStage.Preliminary && _settings.PickupPreliminaryKeepHeadUp
-            || boltStage == BoltFasteningStage.Final && _settings.PickupFinalCylinderPress;
+        var keepHeadUp = boltStage == BoltFasteningStage.Preliminary && _settings.PickupPreliminaryKeepHeadUp;
         var started = Stopwatch.GetTimestamp();
         if (atFeeder)
             await RaiseCylindersAsync(cancellationToken);
@@ -1557,7 +1587,7 @@ public sealed class BoltFasteningStation : AutoUnit
             var xyStarted = Stopwatch.GetTimestamp();
             await _motion.MoveToXYAsync(position.X, position.Y, _settings.Motion.HorizontalSpeed, move.Token);
             var xyFinished = Stopwatch.GetTimestamp();
-            if (boltStage == BoltFasteningStage.Preliminary || keepHeadUp)
+            if (boltStage == BoltFasteningStage.Preliminary)
             {
                 _log?.LogInformation("Bolt timing {Bolt}: pickup XY=({X}, {Y}) in {XyMs:F1} ms.",
                     ActiveBolt?.Id, position.X, position.Y, Stopwatch.GetElapsedTime(xyStarted, xyFinished).TotalMilliseconds);

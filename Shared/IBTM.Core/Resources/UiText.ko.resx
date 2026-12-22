@@ -1480,13 +1480,13 @@
     <value>픽업 체결기 잠금</value>
   </data>
   <data name="pickup controller preset 1" xml:space="preserve">
-    <value>픽업 체결기 프리셋 1</value>
+    <value>픽업 체결기 프리셋 선택 1 (값 1)</value>
   </data>
   <data name="pickup controller preset 2" xml:space="preserve">
-    <value>픽업 체결기 프리셋 2</value>
+    <value>픽업 체결기 프리셋 선택 2 (값 2)</value>
   </data>
   <data name="pickup controller preset 3" xml:space="preserve">
-    <value>픽업 체결기 프리셋 3</value>
+    <value>픽업 체결기 프리셋 선택 3 (값 4)</value>
   </data>
   <data name="pickup controller reset" xml:space="preserve">
     <value>픽업 체결기 리셋</value>
@@ -1986,13 +1986,13 @@
     <value>슈팅 체결기 잠금</value>
   </data>
   <data name="shooting controller preset 1" xml:space="preserve">
-    <value>슈팅 체결기 프리셋 1</value>
+    <value>슈팅 체결기 프리셋 선택 1 (값 1)</value>
   </data>
   <data name="shooting controller preset 2" xml:space="preserve">
-    <value>슈팅 체결기 프리셋 2</value>
+    <value>슈팅 체결기 프리셋 선택 2 (값 2)</value>
   </data>
   <data name="shooting controller preset 3" xml:space="preserve">
-    <value>슈팅 체결기 프리셋 3</value>
+    <value>슈팅 체결기 프리셋 선택 3 (값 4)</value>
   </data>
   <data name="shooting controller reset" xml:space="preserve">
     <value>슈팅 체결기 리셋</value>
@@ -3295,6 +3295,8 @@
   <data name="closes the connection if the sdk does not finish a request. does not change the fixed hcomm response timeout." xml:space="preserve"><value>SDK 시간 초과 시 연결 종료 통신 응답 제한 1초 고정</value></data>
   <data name="final tightening before retightening" xml:space="preserve"><value>1차 본체결</value></data>
   <data name="retightening" xml:space="preserve"><value>추가 본체결</value></data>
+  <data name="extra runs on the last ipm bolt per pcb (0 = off)" xml:space="preserve"><value>PCB별 마지막 IPM 추가 본체결 횟수 (0 = 끔)</value></data>
+  <data name="check the tightening direction." xml:space="preserve"><value>체결기 회전 방향 확인</value></data>
   <data name="exclude data matrix from ng" xml:space="preserve"><value>데이터 매트릭스 NG 제외</value></data>
   <data name="excluded from ng" xml:space="preserve"><value>NG 판정 제외</value></data>
   <data name="recognized" xml:space="preserve"><value>인식</value></data>
@@ -3351,11 +3353,11 @@
   <data name="support the carrier, then open the ng gripper." xml:space="preserve">
     <value>캐리어를 받친 뒤 NG 그리퍼 열기</value>
   </data>
-  <data name="z feed during fastening" xml:space="preserve">
-    <value>체결 중 Z 하강</value>
+  <data name="fastening parameters" xml:space="preserve">
+    <value>체결 설정</value>
   </data>
-  <data name="descent (mm)" xml:space="preserve">
-    <value>하강 거리 (mm)</value>
+  <data name="z descent (mm)" xml:space="preserve">
+    <value>Z 하강 (mm)</value>
   </data>
   <data name="time (s)" xml:space="preserve">
     <value>시간 (s)</value>
@@ -3408,10 +3410,9 @@
   <data name="keep pickup head up during ipm pre-tightening" xml:space="preserve"><value>IPM 가체결 시 픽업 헤드 상승 유지</value></data>
   <data name="start ipm pre-tightening at start z" xml:space="preserve"><value>IPM 가체결 시작 Z 도착 후 체결</value></data>
   <data name="continue after ipm pre-tightening ng and judge by final tightening only" xml:space="preserve"><value>IPM 가체결 NG 시에도 본체결 진행 (본체결로만 판정)</value></data>
-  <data name="lower the head at final z for ipm final tightening" xml:space="preserve"><value>IPM 본체결 시 최종 Z 도착 후 헤드 하강</value></data>
-  <data name="start → start z + descent distance → cylinder down" xml:space="preserve"><value>START → 시작 Z + 하강 거리 → 실린더 하강</value></data>
-  <data name="ipm final tightening ended before cylinder actuation." xml:space="preserve"><value>헤드 하강 명령 전 IPM 본체결 종료</value></data>
   <data name="pickup ipm final" xml:space="preserve"><value>픽업 · IPM 본체결</value></data>
+  <data name="pickup ipm retightening" xml:space="preserve"><value>픽업 · IPM 추가 본체결</value></data>
+  <data name="same as final" xml:space="preserve"><value>본체결과 동일</value></data>
   <data name="shooting pcb final" xml:space="preserve"><value>슈팅 · PCB 본체결</value></data>
   <data name="status poll interval (s)" xml:space="preserve"><value>상태 조회 주기 (s)</value></data>
   <data name="status poll interval must be greater than 0 s." xml:space="preserve"><value>상태 조회 주기는 0초보다 커야 함</value></data>
@@ -3469,6 +3470,9 @@
   <data name="camera → lvdt offset (mm)" xml:space="preserve"><value>카메라 → LVDT 오프셋 (mm)</value></data>
   <data name="minimum height (mm)" xml:space="preserve"><value>최소 높이 (mm)</value></data>
   <data name="maximum height (mm)" xml:space="preserve"><value>최대 높이 (mm)</value></data>
+  <data name="maximum torque" xml:space="preserve"><value>최대 토크</value></data>
+  <data name="hantas 335 · accept torque at or above target as ok" xml:space="preserve"><value>한타스 335 발생 시 목표 토크 이상이면 OK 판정</value></data>
+  <data name="enter a positive maximum torque or leave blank." xml:space="preserve"><value>최대 토크는 0보다 큰 값 입력 또는 공란</value></data>
   <data name="height (mm)" xml:space="preserve"><value>높이 (mm)</value></data>
   <data name="measured height (mm)" xml:space="preserve"><value>측정값 (mm)</value></data>
   <data name="reference height (mm)" xml:space="preserve"><value>기준 높이 (mm)</value></data>

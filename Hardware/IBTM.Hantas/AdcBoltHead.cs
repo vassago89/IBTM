@@ -18,7 +18,7 @@ public sealed class AdcBoltHead : IBoltHead
     private readonly OutputIo _start;
     private readonly OutputIo _direction;
     private readonly OutputIo _reset;
-    private readonly OutputIo[] _presets;
+    private readonly OutputIo[] _presetBits;
     private const int ResetPulseMilliseconds = 100;
     private const ushort ForwardRunTimeout = 300;
     private readonly HantasSettings _connection;
@@ -48,7 +48,7 @@ public sealed class AdcBoltHead : IBoltHead
             FasteningHead.Shooting => (OutputIo.ShootingBoltStart, OutputIo.ShootingBoltDirection, OutputIo.ShootingBoltReset),
             _ => throw new ArgumentOutOfRangeException(nameof(head)),
         };
-        _presets = head == FasteningHead.Pickup
+        _presetBits = head == FasteningHead.Pickup
             ? [OutputIo.PickupBoltPreset1, OutputIo.PickupBoltPreset2, OutputIo.PickupBoltPreset3]
             : [OutputIo.ShootingBoltPreset1, OutputIo.ShootingBoltPreset2, OutputIo.ShootingBoltPreset3];
         _connection = connection;
@@ -123,7 +123,20 @@ public sealed class AdcBoltHead : IBoltHead
         }
     }
 
-    public async Task SelectPresetAsync(ushort preset, CancellationToken cancellationToken = default)
+    // ADC Preset Select 1, 2 and 3 have binary weights 1, 2 and 4.
+    private int PresetOutputValue
+    {
+        get
+        {
+            var value = 0;
+            for (var bit = 0; bit < _presetBits.Length; bit++)
+                if (_io.GetOutput(_presetBits[bit]))
+                    value |= 1 << bit;
+            return value;
+        }
+    }
+
+    public async Task SelectPresetAsync(ushort preset, CancellationToken cancellationToken = default, bool resetOnAlarm = true)
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (preset is < 1 or > 3)
@@ -134,27 +147,25 @@ public sealed class AdcBoltHead : IBoltHead
         _requestedPreset = null;
         var presetSettleMilliseconds = _connection.PresetSettleMilliseconds;
         ArgumentOutOfRangeException.ThrowIfNegative(presetSettleMilliseconds);
-        var presetOutputsMatch = true;
-        for (var index = 0; index < _presets.Length; index++)
+        var current = PresetOutputValue;
+        if (current != preset)
         {
-            if (_io.GetOutput(_presets[index]) != (index == preset - 1))
+            void SetPresetBits(int mask, bool on)
             {
-                presetOutputsMatch = false;
-                break;
+                for (var bit = 0; bit < _presetBits.Length; bit++)
+                    if ((mask & (1 << bit)) != 0)
+                        _io.SetOutput(_presetBits[bit], on);
             }
-        }
-        if (!presetOutputsMatch)
-        {
-            foreach (var output in _presets)
-                _io.SetOutput(output, false);
-            _io.SetOutput(_presets[preset - 1], true);
+
+            SetPresetBits(current & ~preset, false);
+            SetPresetBits(preset & ~current, true);
             _logger.LogInformation("ADC {Port}/{Slave}: preset {Preset} settling for {DelayMs} ms; START remains OFF.",
                 _portName, _slaveAddress, preset, presetSettleMilliseconds);
             await Task.Delay(presetSettleMilliseconds, cancellationToken);
         }
         // Matching outputs never replace fresh controller preset/READY feedback.
         var status = await WaitForStatusAsync(cancellationToken, expectedPreset: preset);
-        if (status.Alarm != 0)
+        if (resetOnAlarm && status.Alarm != 0)
         {
             _logger.LogWarning("ADC {Port}/{Slave} reports alarm {Alarm}; resetting once before the next bolt.",
                 _portName, _slaveAddress, status.Alarm);
@@ -365,13 +376,12 @@ public sealed class AdcBoltHead : IBoltHead
             _bus.Open(_portName, _baudRate, _slaveAddress);
             if (_requestedPreset is not { } preset)
                 throw new InvalidOperationException(UiText.Get("Select an I/O fastening preset before starting."));
-            for (var index = 0; index < _presets.Length; index++)
-            {
-                if (_io.GetOutput(_presets[index]) != (index == preset - 1))
-                    throw new InvalidOperationException(UiText.Format($"Preset outputs no longer match preset {preset}."));
-            }
-            // Reuse the selected preset while live feedback agrees; recheck only if it changed or is unknown.
-            if (Monitor.Sample?.Status is not { } readyStatus
+            if (PresetOutputValue != preset)
+                throw new InvalidOperationException(UiText.Format($"Preset outputs no longer match preset {preset}."));
+            // Recheck a repeat without resetting an alarm on the same bolt.
+            if (stage == BoltFasteningStage.Retightening)
+                RequireReady(await WaitForStatusAsync(timeout.Token, preset));
+            else if (Monitor.Sample?.Status is not { } readyStatus
                 || readyStatus.Preset != preset || !readyStatus.Ready || readyStatus.Running || readyStatus.Alarm != 0)
             {
                 var currentStatus = Monitor.Sample?.Status;
@@ -401,7 +411,10 @@ public sealed class AdcBoltHead : IBoltHead
             }
             // One pre-START baseline excludes previously received bolt results.
             var fastening = (EventCount: initialEventCount, Preset: preset);
-            _io.SetOutput(_direction, false);
+            if (stage != BoltFasteningStage.Retightening)
+                _io.SetOutput(_direction, false);
+            else if (_io.GetOutput(_direction))
+                throw new InvalidOperationException(UiText.Get("Check the tightening direction."));
 
             timeout.CancelAfter(operationTimeoutMilliseconds);
             timeout.Token.ThrowIfCancellationRequested();

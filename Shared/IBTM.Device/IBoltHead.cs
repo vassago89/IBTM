@@ -11,7 +11,7 @@ public interface IBoltHead
 
     Task CheckReadyAsync(CancellationToken cancellationToken = default);
     Task ResetAsync(CancellationToken cancellationToken = default);
-    Task SelectPresetAsync(ushort preset, CancellationToken cancellationToken = default);
+    Task SelectPresetAsync(ushort preset, CancellationToken cancellationToken = default, bool resetOnAlarm = true);
     Task<ushort> ReadTorqueCompensationAsync(ushort preset, CancellationToken cancellationToken = default);
     // After fresh RUN ON, approach precedes feed and always stops on early completion.
     // A completion event stops feed when requested; otherwise feed finishes before publishing the result.

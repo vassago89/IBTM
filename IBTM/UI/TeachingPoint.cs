@@ -28,9 +28,6 @@ public class TeachingPoint : ObservableObject
 
     public InspectionPoint? Inspection { get; }
 
-    public bool IsPickupFinalCylinderPress => _definition.Target == TeachingTarget.BoltPosition
-        && _definition.Bolt?.Head == FasteningHead.Pickup && _settings.BoltFastening.PickupFinalCylinderPress;
-
     public bool UsesFiducialAlignment => _definition.Target is TeachingTarget.DataMatrix or TeachingTarget.BoltReference
         or TeachingTarget.HeightReference1 or TeachingTarget.HeightReference2 or TeachingTarget.HeightReference3;
 

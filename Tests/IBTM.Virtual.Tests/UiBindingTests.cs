@@ -616,12 +616,12 @@ public sealed class UiBindingTests
                 var start = (CheckBox)settingsView.FindName("PickupPreliminaryStartAfterHeadDownInput");
                 var keepHeadUp = (CheckBox)settingsView.FindName("PickupPreliminaryKeepHeadUpInput");
                 var finalOnly = (CheckBox)settingsView.FindName("PickupFinalResultOnlyInput");
-                var cylinderPress = (CheckBox)settingsView.FindName("PickupFinalCylinderPressInput");
+                var accept335 = (CheckBox)settingsView.FindName("AcceptTorqueError335Input");
                 var stopZ = (CheckBox)settingsView.FindName("StopZFeedOnCompletionInput");
                 Assert.Equal(!startAfterHeadDown, start.IsChecked);
                 Assert.Equal(!startAfterHeadDown, keepHeadUp.IsChecked);
                 Assert.Equal(!startAfterHeadDown, finalOnly.IsChecked);
-                Assert.Equal(!startAfterHeadDown, cylinderPress.IsChecked);
+                Assert.Equal(!startAfterHeadDown, accept335.IsChecked);
                 Assert.Equal(startAfterHeadDown, stopZ.IsChecked);
                 keepHeadUp.SetCurrentValue(CheckBox.IsCheckedProperty, startAfterHeadDown);
                 await Dispatcher.Yield(DispatcherPriority.DataBind);
@@ -629,7 +629,7 @@ public sealed class UiBindingTests
                     : "Start IPM pre-tightening after head down"), start.Content);
                 start.SetCurrentValue(CheckBox.IsCheckedProperty, startAfterHeadDown);
                 finalOnly.SetCurrentValue(CheckBox.IsCheckedProperty, startAfterHeadDown);
-                cylinderPress.SetCurrentValue(CheckBox.IsCheckedProperty, startAfterHeadDown);
+                accept335.SetCurrentValue(CheckBox.IsCheckedProperty, startAfterHeadDown);
                 stopZ.SetCurrentValue(CheckBox.IsCheckedProperty, !startAfterHeadDown);
                 var saveButton = (Button)settingsView.FindName("SaveSettingsButton");
                 Assert.True(saveButton.IsEnabled);
@@ -638,7 +638,7 @@ public sealed class UiBindingTests
                 Assert.Equal(startAfterHeadDown, saved.PickupPreliminaryStartAfterHeadDown);
                 Assert.Equal(startAfterHeadDown, saved.PickupPreliminaryKeepHeadUp);
                 Assert.Equal(startAfterHeadDown, saved.PickupFinalResultOnly);
-                Assert.Equal(startAfterHeadDown, saved.PickupFinalCylinderPress);
+                Assert.Equal(startAfterHeadDown, saved.AcceptTorqueError335AtOrAboveTarget);
                 Assert.Equal(!startAfterHeadDown, saved.StopZFeedOnCompletion);
                 settingsView = new SettingsView { DataContext = settingsModel };
                 settingsWindow.Content = settingsView;
@@ -1478,6 +1478,14 @@ public sealed class UiBindingTests
         await Dispatcher.Yield(DispatcherPriority.DataBind);
         var feedDistance = (TextBox)teachingView.FindName("PreliminaryFeedDistanceInput");
         var feedSeconds = (TextBox)teachingView.FindName("PreliminaryFeedSecondsInput");
+        var preliminaryTorque = (TextBox)teachingView.FindName("PreliminaryMaximumTorqueInput");
+        var finalTorque = (TextBox)teachingView.FindName("FasteningMaximumTorqueInput");
+        preliminaryTorque.Text = "2.25";
+        preliminaryTorque.GetBindingExpression(TextBox.TextProperty)!.UpdateSource();
+        finalTorque.Text = "9";
+        finalTorque.GetBindingExpression(TextBox.TextProperty)!.UpdateSource();
+        Assert.Equal(2.25, feedBolt.PreliminaryMaximumTorque);
+        Assert.Equal(9, feedBolt.MaximumTorque);
         Assert.Equal("0", feedDistance.Text);
         Assert.Equal("1", feedSeconds.Text);
         Assert.True(feedSeconds.IsEnabled);
@@ -1498,13 +1506,7 @@ public sealed class UiBindingTests
         Assert.Equal((4.5, 0.8), (feedBolt.FeedDistance, feedBolt.FeedSeconds));
         Assert.Equal((2.25, 0.5), (feedBolt.PreliminaryFeedDistance, feedBolt.PreliminaryFeedSeconds));
 
-        feedSettings.BoltFastening.PickupFinalCylinderPress = true;
-        teaching.SelectedPoint = VirtualTestSupport.CreateTeachingPoint(
-            new(TeachingTarget.BoltPosition, MotionGroup.BoltFastening, TeachMode.XYOnly) { Bolt = feedBolt }, feedSettings);
-        await Dispatcher.Yield(DispatcherPriority.DataBind);
-        Assert.Equal(Visibility.Visible, feedSeconds.Visibility);
-        Assert.Equal("0.8", feedSeconds.Text);
-        Assert.False(feedSeconds.IsEnabled);
+        Assert.True(feedSeconds.IsEnabled);
         Assert.True(feedDistance.IsEnabled);
         Assert.True(((TextBox)teachingView.FindName("PreliminaryFeedSecondsInput")).IsEnabled);
         var nextFeedBolt = new BoltPoint { FeedDistance = 3.75, FeedSeconds = 1.2 };
@@ -1513,8 +1515,15 @@ public sealed class UiBindingTests
         await Dispatcher.Yield(DispatcherPriority.DataBind);
         Assert.Equal("3.75", feedDistance.Text);
         Assert.Equal("1.2", feedSeconds.Text);
+        Assert.Empty(finalTorque.Text);
+        finalTorque.Text = "4.5";
+        finalTorque.GetBindingExpression(TextBox.TextProperty)!.UpdateSource();
+        Assert.Equal(4.5, nextFeedBolt.MaximumTorque);
+        finalTorque.Text = "";
+        finalTorque.GetBindingExpression(TextBox.TextProperty)!.UpdateSource();
+        Assert.Null(nextFeedBolt.MaximumTorque);
+        Assert.Equal(9, feedBolt.MaximumTorque);
         Assert.True(feedSeconds.IsEnabled);
-        feedSettings.BoltFastening.PickupFinalCylinderPress = false;
         teaching.SelectedTeachingUnit = HardwareArea.InspectionGantry;
         var preview = new Image();
         preview.SetBinding(

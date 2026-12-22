@@ -1480,13 +1480,13 @@ Operation failed Check controller status</value>
     <value>Pickup Controller Lock</value>
   </data>
   <data name="pickup controller preset 1" xml:space="preserve">
-    <value>Pickup Controller Preset 1</value>
+    <value>Pickup Preset Select 1 (value 1)</value>
   </data>
   <data name="pickup controller preset 2" xml:space="preserve">
-    <value>Pickup Controller Preset 2</value>
+    <value>Pickup Preset Select 2 (value 2)</value>
   </data>
   <data name="pickup controller preset 3" xml:space="preserve">
-    <value>Pickup Controller Preset 3</value>
+    <value>Pickup Preset Select 3 (value 4)</value>
   </data>
   <data name="pickup controller reset" xml:space="preserve">
     <value>Pickup Controller Reset</value>
@@ -1986,13 +1986,13 @@ Operation failed Check controller status</value>
     <value>Shooting Controller Lock</value>
   </data>
   <data name="shooting controller preset 1" xml:space="preserve">
-    <value>Shooting Controller Preset 1</value>
+    <value>Shooting Preset Select 1 (value 1)</value>
   </data>
   <data name="shooting controller preset 2" xml:space="preserve">
-    <value>Shooting Controller Preset 2</value>
+    <value>Shooting Preset Select 2 (value 2)</value>
   </data>
   <data name="shooting controller preset 3" xml:space="preserve">
-    <value>Shooting Controller Preset 3</value>
+    <value>Shooting Preset Select 3 (value 4)</value>
   </data>
   <data name="shooting controller reset" xml:space="preserve">
     <value>Shooting Controller Reset</value>
@@ -3297,6 +3297,8 @@ Supply: PCB 1, travel Z</value>
   <data name="closes the connection if the sdk does not finish a request. does not change the fixed hcomm response timeout." xml:space="preserve"><value>SDK timeout disconnects HComm response timeout fixed at 1 s</value></data>
   <data name="final tightening before retightening" xml:space="preserve"><value>First final tightening</value></data>
   <data name="retightening" xml:space="preserve"><value>Retightening</value></data>
+  <data name="extra runs on the last ipm bolt per pcb (0 = off)" xml:space="preserve"><value>Extra runs on the last IPM bolt per PCB (0 = off)</value></data>
+  <data name="check the tightening direction." xml:space="preserve"><value>Check the tightening direction</value></data>
   <data name="exclude data matrix from ng" xml:space="preserve"><value>Exclude Data Matrix NG</value></data>
   <data name="excluded from ng" xml:space="preserve"><value>Excluded from NG</value></data>
   <data name="recognized" xml:space="preserve"><value>Recognized</value></data>
@@ -3353,11 +3355,11 @@ Supply: PCB 1, travel Z</value>
   <data name="support the carrier, then open the ng gripper." xml:space="preserve">
     <value>Support carrier before opening NG gripper</value>
   </data>
-  <data name="z feed during fastening" xml:space="preserve">
-    <value>Z feed during fastening</value>
+  <data name="fastening parameters" xml:space="preserve">
+    <value>Fastening parameters</value>
   </data>
-  <data name="descent (mm)" xml:space="preserve">
-    <value>Descent (mm)</value>
+  <data name="z descent (mm)" xml:space="preserve">
+    <value>Z descent (mm)</value>
   </data>
   <data name="time (s)" xml:space="preserve">
     <value>Time (s)</value>
@@ -3410,10 +3412,9 @@ Supply: PCB 1, travel Z</value>
   <data name="keep pickup head up during ipm pre-tightening" xml:space="preserve"><value>Keep pickup head up during IPM pre-tightening</value></data>
   <data name="start ipm pre-tightening at start z" xml:space="preserve"><value>Start IPM pre-tightening at start Z</value></data>
   <data name="continue after ipm pre-tightening ng and judge by final tightening only" xml:space="preserve"><value>Continue after IPM pre-tightening NG and judge by final tightening only</value></data>
-  <data name="lower the head at final z for ipm final tightening" xml:space="preserve"><value>IPM final tightening · Lower head at final Z</value></data>
-  <data name="start → start z + descent distance → cylinder down" xml:space="preserve"><value>START → Start Z + descent distance → Cylinder down</value></data>
-  <data name="ipm final tightening ended before cylinder actuation." xml:space="preserve"><value>IPM final tightening ended before cylinder actuation</value></data>
   <data name="pickup ipm final" xml:space="preserve"><value>Pickup · IPM final tightening</value></data>
+  <data name="pickup ipm retightening" xml:space="preserve"><value>Pickup · IPM retightening</value></data>
+  <data name="same as final" xml:space="preserve"><value>Same as final</value></data>
   <data name="shooting pcb final" xml:space="preserve"><value>Shooting · PCB final tightening</value></data>
   <data name="status poll interval (s)" xml:space="preserve"><value>Status poll interval (s)</value></data>
   <data name="status poll interval must be greater than 0 s." xml:space="preserve"><value>Status poll interval must be greater than 0 s.</value></data>
@@ -3471,6 +3472,9 @@ Supply: PCB 1, travel Z</value>
   <data name="camera → lvdt offset (mm)" xml:space="preserve"><value>Camera to LVDT offset (mm)</value></data>
   <data name="minimum height (mm)" xml:space="preserve"><value>Minimum height (mm)</value></data>
   <data name="maximum height (mm)" xml:space="preserve"><value>Maximum height (mm)</value></data>
+  <data name="maximum torque" xml:space="preserve"><value>Maximum torque</value></data>
+  <data name="hantas 335 · accept torque at or above target as ok" xml:space="preserve"><value>HANTAS 335 · Accept torque at or above target as OK</value></data>
+  <data name="enter a positive maximum torque or leave blank." xml:space="preserve"><value>Enter a positive maximum torque or leave blank.</value></data>
   <data name="height (mm)" xml:space="preserve"><value>Height (mm)</value></data>
   <data name="measured height (mm)" xml:space="preserve"><value>Measured height (mm)</value></data>
   <data name="reference height (mm)" xml:space="preserve"><value>Reference height (mm)</value></data>

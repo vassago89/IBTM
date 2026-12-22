@@ -1091,6 +1091,7 @@ public sealed class PcbHistoryTests
                 [VirtualTestSupport.BoltId(1)] = new(false, 0.75, Error: "Controller error 42")
                 {
                     RecordedAt = september,
+                    MaximumTorque = 0.72,
                     Controller = new("COM10", 1, 21, 876, 3, 1.2, 950, 3156, 19, 3175,
                         9, 42, 0, 6, 87, [21, 876, 3, 120, 75, 950, 3156, 19, 3175, 9, 42, 0, 6, 87])
                     {
@@ -1114,6 +1115,8 @@ public sealed class PcbHistoryTests
         Assert.Equal(september, saved.ShootingBoltResults[VirtualTestSupport.BoltId(1)].RecordedAt);
         Assert.Equal(19, saved.ShootingBoltResults[VirtualTestSupport.BoltId(1)].Controller!.Angle2);
         Assert.Equal((ushort)95, saved.ShootingBoltResults[VirtualTestSupport.BoltId(1)].Controller!.TorqueCompensationPercent);
+        Assert.Equal(0.72, saved.ShootingBoltResults[VirtualTestSupport.BoltId(1)].MaximumTorque);
+        Assert.False(saved.ShootingBoltResults[VirtualTestSupport.BoltId(1)].IsMaximumTorqueExceeded);
         Assert.Equal(new ushort[] { 21, 876, 3, 120, 75, 950, 3156, 19, 3175, 9, 42, 0, 6, 87 },
             saved.ShootingBoltResults[VirtualTestSupport.BoltId(1)].Controller!.Registers);
         Assert.Equal(1.2, saved.PickupBoltResults[VirtualTestSupport.BoltId(2)].Torque);

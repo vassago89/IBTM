@@ -75,6 +75,17 @@ public sealed class BoltFasteningSettings : Setting
         }
     } = 2;
 
+    public ushort PickupRetighteningPreset
+    {
+        get;
+        set
+        {
+            if (value is < 1 or > 3)
+                throw new ArgumentOutOfRangeException(nameof(value), UiText.Get("IO bolt presets are 1, 2 and 3."));
+            field = value;
+        }
+    } = 3;
+
     public ushort ShootingPcbPreset
     {
         get;
@@ -86,10 +97,19 @@ public sealed class BoltFasteningSettings : Setting
         }
     } = 1;
 
-    public bool PickupFinalCylinderPress { get; set; }
+    public int IpmRetighteningCount
+    {
+        get;
+        set
+        {
+            ArgumentOutOfRangeException.ThrowIfNegative(value);
+            field = value;
+        }
+    }
     public bool PickupPreliminaryStartAfterHeadDown { get; set; }
     public bool PickupPreliminaryKeepHeadUp { get; set; }
     public bool PickupFinalResultOnly { get; set; }
+    public bool AcceptTorqueError335AtOrAboveTarget { get; set; }
 
     [JsonPropertyName("ShootingIpmStartDelayMilliseconds")]
     public int PickupPreliminaryStartDelayMilliseconds

@@ -249,17 +249,19 @@
                                 </Style>
                             </Border.Style>
                             <StackPanel>
-                                <TextBlock Text="{ui:Text 'Z feed during fastening'}" FontWeight="SemiBold" Margin="0,0,0,6"/>
-                                <Grid HorizontalAlignment="Left" Grid.IsSharedSizeScope="True">
+                                <TextBlock Text="{ui:Text 'Fastening parameters'}" FontWeight="SemiBold" Margin="0,0,0,6"/>
+                                <Grid HorizontalAlignment="Left" MaxWidth="470" Grid.IsSharedSizeScope="True">
                                     <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="Auto" SharedSizeGroup="FeedStage"/><ColumnDefinition Width="105"/><ColumnDefinition Width="100"/>
+                                        <ColumnDefinition Width="Auto" SharedSizeGroup="FeedStage"/>
+                                        <ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/>
                                     </Grid.ColumnDefinitions>
                                     <Grid.RowDefinitions>
                                         <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
                                     </Grid.RowDefinitions>
-                                    <TextBlock Grid.Column="1" Text="{ui:Text 'Descent (mm)'}" Margin="0,0,8,4"/>
-                                    <TextBlock Grid.Column="2" Text="{ui:Text 'Time (s)'}" Margin="0,0,0,4"/>
-                                    <Grid Grid.Row="1" Grid.ColumnSpan="3" Margin="0,0,0,4">
+                                    <TextBlock Grid.Column="1" Text="{ui:Text 'Z descent (mm)'}" Margin="0,0,8,4" TextWrapping="Wrap"/>
+                                    <TextBlock Grid.Column="2" Text="{ui:Text 'Time (s)'}" Margin="0,0,8,4"/>
+                                    <TextBlock Grid.Column="3" Text="{ui:Text 'Maximum torque'}" Margin="0,0,0,4" TextWrapping="Wrap"/>
+                                    <Grid Grid.Row="1" Grid.ColumnSpan="4" Margin="0,0,0,4">
                                         <Grid.Style>
                                             <Style TargetType="Grid">
                                                 <Setter Property="Visibility" Value="Collapsed"/>
@@ -271,25 +273,18 @@
                                             </Style>
                                         </Grid.Style>
                                         <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="Auto" SharedSizeGroup="FeedStage"/><ColumnDefinition Width="105"/><ColumnDefinition Width="100"/>
+                                            <ColumnDefinition Width="Auto" SharedSizeGroup="FeedStage"/>
+                                            <ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/>
                                         </Grid.ColumnDefinitions>
                                         <TextBlock Text="{ui:Text 'Pre-tightening'}" Margin="0,0,12,0" VerticalAlignment="Center"/>
                                         <TextBox x:Name="PreliminaryFeedDistanceInput" Grid.Column="1" Margin="0,0,8,0" ToolTip="{ui:Text '0 = no movement'}" Text="{Binding SelectedPoint.Position.Bolt.PreliminaryFeedDistance, UpdateSourceTrigger=LostFocus, ValidatesOnExceptions=True}"/>
-                                        <TextBox x:Name="PreliminaryFeedSecondsInput" Grid.Column="2" Text="{Binding SelectedPoint.Position.Bolt.PreliminaryFeedSeconds, UpdateSourceTrigger=LostFocus, ValidatesOnExceptions=True}"/>
+                                        <TextBox x:Name="PreliminaryFeedSecondsInput" Grid.Column="2" Margin="0,0,8,0" Text="{Binding SelectedPoint.Position.Bolt.PreliminaryFeedSeconds, UpdateSourceTrigger=LostFocus, ValidatesOnExceptions=True}"/>
+                                        <TextBox x:Name="PreliminaryMaximumTorqueInput" Grid.Column="3" Text="{Binding SelectedPoint.Position.Bolt.PreliminaryMaximumTorque, TargetNullValue='', UpdateSourceTrigger=LostFocus, ValidatesOnExceptions=True}"/>
                                     </Grid>
                                     <TextBlock Grid.Row="2" Text="{ui:Text 'Final tightening'}" Margin="0,0,12,0" VerticalAlignment="Center"/>
                                     <TextBox Grid.Row="2" Grid.Column="1" x:Name="FasteningFeedDistanceInput" Margin="0,0,8,0" ToolTip="{ui:Text '0 = no movement'}" Text="{Binding SelectedPoint.Position.Bolt.FeedDistance, UpdateSourceTrigger=LostFocus, ValidatesOnExceptions=True}"/>
-                                    <TextBox Grid.Row="2" Grid.Column="2" x:Name="FasteningFeedSecondsInput" Text="{Binding SelectedPoint.Position.Bolt.FeedSeconds, UpdateSourceTrigger=LostFocus, ValidatesOnExceptions=True}">
-                                        <TextBox.Style>
-                                            <Style TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
-                                                <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding SelectedPoint.IsPickupFinalCylinderPress}" Value="True">
-                                                        <Setter Property="IsEnabled" Value="False"/>
-                                                    </DataTrigger>
-                                                </Style.Triggers>
-                                            </Style>
-                                        </TextBox.Style>
-                                    </TextBox>
+                                    <TextBox Grid.Row="2" Grid.Column="2" x:Name="FasteningFeedSecondsInput" Margin="0,0,8,0" Text="{Binding SelectedPoint.Position.Bolt.FeedSeconds, UpdateSourceTrigger=LostFocus, ValidatesOnExceptions=True}"/>
+                                    <TextBox Grid.Row="2" Grid.Column="3" x:Name="FasteningMaximumTorqueInput" Text="{Binding SelectedPoint.Position.Bolt.MaximumTorque, TargetNullValue='', UpdateSourceTrigger=LostFocus, ValidatesOnExceptions=True}"/>
                                 </Grid>
                             </StackPanel>
                         </Border>

@@ -160,16 +160,22 @@ public sealed class VirtualAdcBus : IAdcBus, IDisposable
                 ApplyControl(controller, (ushort)AdcRemoteRegister.AlarmReset, 1);
             else if (output == (pickup ? OutputIo.PickupBoltDirection : OutputIo.ShootingBoltDirection))
                 ApplyControl(controller, (ushort)AdcRemoteRegister.Direction, (ushort)(value ? 1 : 0));
-            else if (value)
-            {
-                OutputIo[] presets = pickup
-                    ? [OutputIo.PickupBoltPreset1, OutputIo.PickupBoltPreset2, OutputIo.PickupBoltPreset3]
-                    : [OutputIo.ShootingBoltPreset1, OutputIo.ShootingBoltPreset2, OutputIo.ShootingBoltPreset3];
-                var index = Array.IndexOf(presets, output);
-                if (index >= 0)
-                    ApplyControl(controller, (ushort)AdcRemoteRegister.Preset, (ushort)(index + 1));
-            }
+            else if (ReadPresetOnChange(_io!, pickup, output) is { } preset)
+                ApplyControl(controller, (ushort)AdcRemoteRegister.Preset, preset);
         }
+    }
+
+    internal static ushort? ReadPresetOnChange(IIoService io, bool pickup, OutputIo output)
+    {
+        var select1 = pickup ? OutputIo.PickupBoltPreset1 : OutputIo.ShootingBoltPreset1;
+        var select2 = pickup ? OutputIo.PickupBoltPreset2 : OutputIo.ShootingBoltPreset2;
+        var select3 = pickup ? OutputIo.PickupBoltPreset3 : OutputIo.ShootingBoltPreset3;
+        if (output != select1 && output != select2 && output != select3)
+            return null;
+
+        return (ushort)((io.GetOutput(select1) ? 1 : 0)
+            | (io.GetOutput(select2) ? 2 : 0)
+            | (io.GetOutput(select3) ? 4 : 0));
     }
 
     private void ApplyControl(Controller controller, ushort address, ushort value)

@@ -319,6 +319,7 @@
                                         </Grid.ColumnDefinitions>
                                         <Grid.RowDefinitions>
                                             <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
+                                            <RowDefinition Height="Auto"/>
                                         </Grid.RowDefinitions>
                                         <TextBlock Text="{ui:Text 'Stage'}" Style="{StaticResource FieldLabelStyle}"/>
                                         <TextBlock Grid.Column="1" Text="{ui:Text 'Preset'}" Style="{StaticResource FieldLabelStyle}"/>
@@ -338,11 +339,18 @@
                                         <TextBox Grid.Row="2" Grid.Column="2" Margin="0,0,0,4"
                                                  Text="{Binding Settings.BoltFastening.PickupFinalStartDelayMilliseconds, BindingGroupName=SettingsInputs, Converter={StaticResource MillisecondsToSecondsConverter}, UpdateSourceTrigger=LostFocus, ValidatesOnExceptions=True}"/>
 
-                                        <TextBlock Grid.Row="3" Text="{ui:Text 'Shooting PCB final'}" Style="{StaticResource FieldLabelStyle}"
+                                        <TextBlock Grid.Row="3" Text="{ui:Text 'Pickup IPM retightening'}" Style="{StaticResource FieldLabelStyle}"
                                                    Margin="0,0,8,4" VerticalAlignment="Center"/>
                                         <ComboBox Grid.Row="3" Grid.Column="1" Margin="0,0,8,4" MinWidth="0" ItemsSource="{StaticResource FasteningPresets}"
+                                                  SelectedItem="{Binding Settings.BoltFastening.PickupRetighteningPreset, UpdateSourceTrigger=PropertyChanged}"/>
+                                        <TextBlock Grid.Row="3" Grid.Column="2" Text="{ui:Text 'Same as final'}" Style="{StaticResource FieldLabelStyle}"
+                                                   Margin="0,0,0,4" VerticalAlignment="Center"/>
+
+                                        <TextBlock Grid.Row="4" Text="{ui:Text 'Shooting PCB final'}" Style="{StaticResource FieldLabelStyle}"
+                                                   Margin="0,0,8,4" VerticalAlignment="Center"/>
+                                        <ComboBox Grid.Row="4" Grid.Column="1" Margin="0,0,8,4" MinWidth="0" ItemsSource="{StaticResource FasteningPresets}"
                                                   SelectedItem="{Binding Settings.BoltFastening.ShootingPcbPreset, UpdateSourceTrigger=PropertyChanged}"/>
-                                        <TextBox Grid.Row="3" Grid.Column="2" Margin="0,0,0,4"
+                                        <TextBox Grid.Row="4" Grid.Column="2" Margin="0,0,0,4"
                                                  Text="{Binding Settings.BoltFastening.ShootingPcbStartDelayMilliseconds, BindingGroupName=SettingsInputs, Converter={StaticResource MillisecondsToSecondsConverter}, UpdateSourceTrigger=LostFocus, ValidatesOnExceptions=True}"/>
                                     </Grid>
                                     <CheckBox x:Name="PickupPreliminaryKeepHeadUpInput" Content="{ui:Text 'Keep pickup head up during IPM pre-tightening'}"
@@ -366,11 +374,20 @@
                                         Content="{ui:Text 'Continue after IPM pre-tightening NG and judge by final tightening only'}"
                                         IsChecked="{Binding Settings.BoltFastening.PickupFinalResultOnly, UpdateSourceTrigger=PropertyChanged}"
                                         IsEnabled="{Binding IsSettingsEditAllowed}"/>
-                                    <CheckBox x:Name="PickupFinalCylinderPressInput"
-                                        Content="{ui:Text 'Lower the head at final Z for IPM final tightening'}"
-                                        ToolTip="{ui:Text 'START → Start Z + descent distance → Cylinder down'}"
-                                        IsChecked="{Binding Settings.BoltFastening.PickupFinalCylinderPress, UpdateSourceTrigger=PropertyChanged}"
+                                    <CheckBox x:Name="AcceptTorqueError335Input"
+                                        Content="{ui:Text 'HANTAS 335 · Accept torque at or above target as OK'}"
+                                        IsChecked="{Binding Settings.BoltFastening.AcceptTorqueError335AtOrAboveTarget, UpdateSourceTrigger=PropertyChanged}"
                                         IsEnabled="{Binding IsSettingsEditAllowed}"/>
+                                    <Grid Margin="0,8,0,0" MinHeight="34">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="140"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="{ui:Text 'Extra runs on the last IPM bolt per PCB (0 = off)'}"
+                                            Style="{StaticResource FieldLabelStyle}" Margin="0,0,12,0" VerticalAlignment="Center"/>
+                                        <TextBox Grid.Column="1" IsEnabled="{Binding IsSettingsEditAllowed}" VerticalAlignment="Center"
+                                            Text="{Binding Settings.BoltFastening.IpmRetighteningCount, BindingGroupName=SettingsInputs, UpdateSourceTrigger=LostFocus, ValidatesOnExceptions=True}"/>
+                                    </Grid>
                                 </StackPanel>
                             </Border>
                             <Border Style="{StaticResource SettingCard}">

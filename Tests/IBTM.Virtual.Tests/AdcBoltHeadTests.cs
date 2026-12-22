@@ -81,6 +81,10 @@ public sealed class AdcBoltHeadTests
         };
         var capturedCompensation = await head.ReadTorqueCompensationAsync(preset);
         await head.SelectPresetAsync(preset);
+        var pickup = selected == FasteningHead.Pickup;
+        Assert.Equal(preset is 1 or 3, io.GetOutput(pickup ? OutputIo.PickupBoltPreset1 : OutputIo.ShootingBoltPreset1));
+        Assert.Equal(preset is 2 or 3, io.GetOutput(pickup ? OutputIo.PickupBoltPreset2 : OutputIo.ShootingBoltPreset2));
+        Assert.False(io.GetOutput(pickup ? OutputIo.PickupBoltPreset3 : OutputIo.ShootingBoltPreset3));
         var fed = false;
         var result = await head.TightenAsync(feedAsync: async token =>
         {
@@ -1560,6 +1564,46 @@ public sealed class AdcBoltHeadTests
     }
 
     [Fact]
+    public async Task PresetThreeRejectsReadyWithPresetFourAndRequiresBothLowBits()
+    {
+        using var bus = new AdcControllerStub();
+        var (io, head) = Create(bus, new()
+        {
+            StatusPollMilliseconds = 10, PresetSettleMilliseconds = 0, ResponseTimeoutMilliseconds = 100,
+        });
+        io.SetOutput(OutputIo.PickupBoltPreset3, true);
+        await head.CheckReadyAsync();
+        Assert.Equal((ushort)4, head.Monitor.Sample!.Status!.Preset);
+
+        bus.ReportedPreset = 4;
+        await Assert.ThrowsAsync<TimeoutException>(() => head.SelectPresetAsync(3, resetOnAlarm: false));
+        Assert.True(io.GetOutput(OutputIo.PickupBoltPreset1));
+        Assert.True(io.GetOutput(OutputIo.PickupBoltPreset2));
+        Assert.False(io.GetOutput(OutputIo.PickupBoltPreset3));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => head.TightenAsync());
+        Assert.Equal(0, bus.StartWrites);
+
+        bus.ReportedPreset = null;
+        await head.SelectPresetAsync(3);
+        io.SetOutput(OutputIo.PickupBoltPreset1, false);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => head.TightenAsync());
+        Assert.Equal(0, bus.StartWrites);
+    }
+
+    [Fact]
+    public async Task RetighteningPresetChangeDoesNotResetAnAlarm()
+    {
+        using var bus = new AdcControllerStub();
+        var (io, head) = Create(bus, new() { StatusPollMilliseconds = 10 });
+        await head.SelectPresetAsync(1);
+        bus.CurrentAlarm = 335;
+        await Assert.ThrowsAsync<InvalidOperationException>(() => head.SelectPresetAsync(3, resetOnAlarm: false));
+        Assert.Equal(0, bus.ResetWrites);
+        Assert.Equal(0, bus.StartWrites);
+        Assert.False(io.GetOutput(OutputIo.PickupBoltStart));
+    }
+
+    [Fact]
     public async Task PresetOutputChangeAndAdcNotReadyBlockStart()
     {
         using var bus = new AdcControllerStub();
@@ -1913,7 +1957,7 @@ public sealed class AdcBoltHeadTests
         var settings = new HantasSettings { StatusPollMilliseconds = 10, PresetSettleMilliseconds = 0 };
         var (io, head) = Create(bus, settings);
         await head.SelectPresetAsync(2);
-        // Checking only the requested output or cached preset would miss this invalid pair.
+        // The extra select bit changes preset 2 to 6.
         io.SetOutput(OutputIo.PickupBoltPreset3, true);
         settings.PresetSettleMilliseconds = 200;
         using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(2));

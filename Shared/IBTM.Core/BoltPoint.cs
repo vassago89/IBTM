@@ -103,6 +103,25 @@ public sealed class BoltPoint
         }
     }
 
+    public double? MaximumTorque
+    {
+        get;
+        set => field = ValidateMaximumTorque(value);
+    }
+
+    public double? PreliminaryMaximumTorque
+    {
+        get;
+        set => field = ValidateMaximumTorque(value);
+    }
+
+    private static double? ValidateMaximumTorque(double? value)
+    {
+        if (value is { } torque && (!double.IsFinite(torque) || torque <= 0))
+            throw new ArgumentOutOfRangeException(nameof(value), UiText.Get("Enter a positive maximum torque or leave blank."));
+        return value;
+    }
+
     public double FeedDistance
     {
         get;

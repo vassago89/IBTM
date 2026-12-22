@@ -38,6 +38,8 @@ public sealed record BoltResult(
     public FasteningHead? ToolHead { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public double? ZFeedDistance { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? MaximumTorque { get; init; }
     [JsonIgnore]
     public bool IsFasteningTimeout { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
@@ -62,6 +64,9 @@ public sealed record BoltResult(
 
     [JsonIgnore]
     public double? CompensatedTorque => Torque * Controller?.TorqueCompensationPercent / 100.0;
+
+    [JsonIgnore]
+    public bool IsMaximumTorqueExceeded => CompensatedTorque > MaximumTorque;
 
     [JsonIgnore]
     public double? MeasuredTurns => Source == BoltResultSource.Controller

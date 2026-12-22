@@ -90,8 +90,9 @@ public sealed class RecipeTests
     {
         var first = new BoltPoint
         {
-            FeedDistance = 4, FeedSeconds = 0.8,
-            PreliminaryFeedDistance = 2, PreliminaryFeedSeconds = 0.5,
+            Head = FasteningHead.Pickup,
+            FeedDistance = 4, FeedSeconds = 0.8, MaximumTorque = 9,
+            PreliminaryFeedDistance = 2, PreliminaryFeedSeconds = 0.5, PreliminaryMaximumTorque = 2.25,
         };
         var second = new BoltPoint { FeedDistance = 3, FeedSeconds = 1.2 };
         var store = VirtualTestSupport.OpenMachineStore();
@@ -102,6 +103,11 @@ public sealed class RecipeTests
         var loaded = recipes.Current.Pcb.BoltPoints;
         Assert.Equal((4, 0.8), (loaded[0].FeedDistance, loaded[0].FeedSeconds));
         Assert.Equal((2, 0.5), (loaded[0].PreliminaryFeedDistance, loaded[0].PreliminaryFeedSeconds));
+        Assert.Equal(9, loaded[0].MaximumTorque);
+        Assert.Equal(2.25, loaded[0].PreliminaryMaximumTorque);
+        Assert.Null(loaded[1].MaximumTorque);
+        Assert.Throws<ArgumentOutOfRangeException>(() => first.MaximumTorque = 0);
+        Assert.Throws<ArgumentOutOfRangeException>(() => first.PreliminaryMaximumTorque = double.NaN);
         Assert.Equal((3, 1.2), (loaded[1].FeedDistance, loaded[1].FeedSeconds));
         Assert.Equal(0d, loaded[1].PreliminaryFeedDistance);
         Assert.Throws<ArgumentOutOfRangeException>(() => first.FeedDistance = -1);
@@ -109,12 +115,17 @@ public sealed class RecipeTests
         Assert.Throws<ArgumentOutOfRangeException>(() => first.PreliminaryFeedDistance = double.NaN);
 
         loaded[0].PreliminaryFeedDistance = 6.25;
+        loaded[0].PreliminaryMaximumTorque = null;
+        loaded[1].MaximumTorque = 4.5;
         await recipes.SaveAsync(recipe.Name);
         await recipes.NewAsync();
         Assert.Empty(recipes.Current.Pcb.BoltPoints);
         await recipes.LoadAsync(recipe.Name);
         loaded = recipes.Current.Pcb.BoltPoints;
         Assert.Equal(6.25, loaded[0].PreliminaryFeedDistance);
+        Assert.Null(loaded[0].PreliminaryMaximumTorque);
+        Assert.Equal(9, loaded[0].MaximumTorque);
+        Assert.Equal(4.5, loaded[1].MaximumTorque);
         Assert.Equal((4, 0.8), (loaded[0].FeedDistance, loaded[0].FeedSeconds));
         Assert.Equal((3, 1.2), (loaded[1].FeedDistance, loaded[1].FeedSeconds));
     }

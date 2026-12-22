@@ -13,6 +13,7 @@ namespace IBTM.Virtual.Tests;
 internal sealed class AdcControllerStub : IAdcBus, IDisposable
 {
     private FasteningHead _head;
+    private VirtualIoService? _io;
     private bool _stopRequested;
     private bool _resetRequested;
     private int _runSamples;
@@ -99,6 +100,8 @@ internal sealed class AdcControllerStub : IAdcBus, IDisposable
     public void Dispose()
     {
         Close();
+        if (_io is not null)
+            _io.OutputChanged -= OnOutputChanged;
     }
 
     public Task<byte[]> ReadDeviceInformationAsync(byte slaveAddress, CancellationToken cancellationToken = default)
@@ -173,6 +176,7 @@ internal sealed class AdcControllerStub : IAdcBus, IDisposable
     public void BindIo(VirtualIoService io, FasteningHead head)
     {
         _head = head;
+        _io = io;
         io.OutputChanged += OnOutputChanged;
     }
 
@@ -193,15 +197,8 @@ internal sealed class AdcControllerStub : IAdcBus, IDisposable
         }
         else if (output == (pickup ? OutputIo.PickupBoltDirection : OutputIo.ShootingBoltDirection))
             ApplyControl((ushort)AdcRemoteRegister.Direction, (ushort)(value ? 1 : 0));
-        else if (value)
-        {
-            OutputIo[] presets = pickup
-                ? [OutputIo.PickupBoltPreset1, OutputIo.PickupBoltPreset2, OutputIo.PickupBoltPreset3]
-                : [OutputIo.ShootingBoltPreset1, OutputIo.ShootingBoltPreset2, OutputIo.ShootingBoltPreset3];
-            var index = Array.IndexOf(presets, output);
-            if (index >= 0)
-                ApplyControl((ushort)AdcRemoteRegister.Preset, (ushort)(index + 1));
-        }
+        else if (VirtualAdcBus.ReadPresetOnChange(_io!, pickup, output) is { } preset)
+            ApplyControl((ushort)AdcRemoteRegister.Preset, preset);
     }
 
     public async Task<(AdcControllerStatus? Status, string? Rejection)> ReadControllerStatusAsync(
