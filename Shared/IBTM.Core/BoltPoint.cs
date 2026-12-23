@@ -125,46 +125,54 @@ public sealed class BoltPoint
     public double FeedDistance
     {
         get;
-        set
-        {
-            if (!double.IsFinite(value) || value < 0)
-                throw new ArgumentOutOfRangeException(nameof(value), UiText.Get("Use a finite distance of zero or greater."));
-            field = value;
-        }
+        set => field = ValidateFeedDistance(value);
     }
 
     public double FeedSeconds
     {
         get;
-        set
-        {
-            if (!double.IsFinite(value) || value <= 0)
-                throw new ArgumentOutOfRangeException(nameof(value), UiText.Get("Use a positive finite time in seconds."));
-            field = value;
-        }
+        set => field = ValidateFeedSeconds(value);
     } = 1;
 
     [JsonPropertyName("FinalFeedDistance")]
     public double PreliminaryFeedDistance
     {
         get;
-        set
-        {
-            if (!double.IsFinite(value) || value < 0)
-                throw new ArgumentOutOfRangeException(nameof(value), UiText.Get("Use a finite distance of zero or greater."));
-            field = value;
-        }
+        set => field = ValidateFeedDistance(value);
     }
 
     [JsonPropertyName("FinalFeedSeconds")]
     public double PreliminaryFeedSeconds
     {
         get;
-        set
-        {
-            if (!double.IsFinite(value) || value <= 0)
-                throw new ArgumentOutOfRangeException(nameof(value), UiText.Get("Use a positive finite time in seconds."));
-            field = value;
-        }
+        set => field = ValidateFeedSeconds(value);
     } = 1;
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? RetighteningZOffset
+    {
+        get;
+        set => field = value is { } offset ? ValidateFeedDistance(offset) : null;
+    }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? RetighteningFeedSeconds
+    {
+        get;
+        set => field = value is { } seconds ? ValidateFeedSeconds(seconds) : null;
+    }
+
+    private static double ValidateFeedDistance(double value)
+    {
+        if (!double.IsFinite(value) || value < 0)
+            throw new ArgumentOutOfRangeException(nameof(value), UiText.Get("Use a finite distance of zero or greater."));
+        return value;
+    }
+
+    private static double ValidateFeedSeconds(double value)
+    {
+        if (!double.IsFinite(value) || value <= 0)
+            throw new ArgumentOutOfRangeException(nameof(value), UiText.Get("Use a positive finite time in seconds."));
+        return value;
+    }
 }

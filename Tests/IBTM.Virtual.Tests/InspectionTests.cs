@@ -45,12 +45,13 @@ public sealed class InspectionTests
         TeachInspectionReferences(recipes.Current);
         var station = new InspectionStation(work, motion, new(motion), new NgCarrierConveyor(io, new(), units),
             settings, new() { WaitingPosition = new(), CarrierPickupPosition = new() }, io, units,
-            camera, new VirtualLightController(), new() { StabilizationDelayMilliseconds = 0 }, recipes, VirtualTestSupport.CreateHeightController(), new() { PortName = "Virtual" });
-        Assert.True(await station.HomeHorizontalAsync());
+            camera, new VirtualLightController(), new() { StabilizationDelayMilliseconds = 0 }, recipes,
+            VirtualTestSupport.CreateHeightController(), new() { PortName = "Virtual", RepeatDelayMilliseconds = 0 });
         io.SetInputs(
             (InputIo.InspectionHeatSink1Present, true),
             (InputIo.InspectionBackupPlateUp, false), (InputIo.InspectionBackupPlateDown, true),
             (InputIo.InspectionStopperDown, false), (InputIo.InspectionStopperUp, true));
+        Assert.True(await station.HomeHorizontalAsync());
         var assembly = work.GetAssembly(HeatSinkSlot.HeatSink1);
         assembly.RecordBolt(FasteningHead.Pickup, bolt.Id, new(!fasteningNg, 8));
         assembly.CompleteFastening();
@@ -210,14 +211,14 @@ public sealed class InspectionTests
             new VirtualCamera(() => motion.Position, () => []),
             new VirtualLightController(),
             new(),
-            recipes, VirtualTestSupport.CreateHeightController(), new() { PortName = "Virtual" });
-        Assert.True(await station.HomeHorizontalAsync());
+            recipes, VirtualTestSupport.CreateHeightController(), new() { PortName = "Virtual", RepeatDelayMilliseconds = 0 });
         io.SetInputs(
             (InputIo.InspectionHeatSink1Present, true), (InputIo.InspectionHeatSink2Present, true),
             (InputIo.InspectionBackupPlateUp, false), (InputIo.InspectionBackupPlateDown, true),
             (InputIo.InspectionStopperDown, false), (InputIo.InspectionStopperUp, true),
             (InputIo.NgCarrierPickupUp, true), (InputIo.NgCarrierPickupDown, false),
             (InputIo.NgCarrierGripperOpen, true), (InputIo.NgCarrierGripperClosed, false));
+        Assert.True(await station.HomeHorizontalAsync());
         var photos = new List<Guid>();
         foreach (var slot in Enum.GetValues<HeatSinkSlot>())
             work.GetAssembly(slot).InspectionCaptured += capture =>
@@ -350,13 +351,13 @@ public sealed class InspectionTests
         var station = new InspectionStation(carrier, motion, new(motion), new NgCarrierConveyor(io, new(), units),
             settings, new() { WaitingPosition = new(), CarrierPickupPosition = new() }, io, units,
             new VirtualCamera(() => motion.Position, () => []), new VirtualLightController(), new(), recipes, VirtualTestSupport.CreateHeightController(), new() { PortName = "Virtual" });
-        Assert.True(await station.HomeHorizontalAsync());
         io.SetInputs(
             (InputIo.InspectionHeatSink1Present, !removeCarrier), (InputIo.InspectionHeatSink2Present, !secondPcbArrives),
             (InputIo.InspectionBackupPlateUp, false), (InputIo.InspectionBackupPlateDown, true),
             (InputIo.InspectionStopperDown, false), (InputIo.InspectionStopperUp, true),
             (InputIo.NgCarrierPickupUp, true), (InputIo.NgCarrierPickupDown, false),
             (InputIo.NgCarrierGripperOpen, true), (InputIo.NgCarrierGripperClosed, false));
+        Assert.True(await station.HomeHorizontalAsync());
         var captures = 0;
         var recorded = 0;
         carrier.AssemblyCreated += assembly => assembly.InspectionCaptured += _ =>
@@ -424,13 +425,13 @@ public sealed class InspectionTests
             new VirtualLightController(),
             new(),
             recipes, VirtualTestSupport.CreateHeightController(), new() { PortName = "Virtual" });
-        Assert.True(await station.HomeHorizontalAsync());
         io.SetInputs(
             (InputIo.InspectionHeatSink1Present, true), (InputIo.InspectionHeatSink2Present, false),
             (InputIo.InspectionBackupPlateUp, false), (InputIo.InspectionBackupPlateDown, true),
             (InputIo.InspectionStopperDown, false), (InputIo.InspectionStopperUp, true),
             (InputIo.NgCarrierPickupUp, true), (InputIo.NgCarrierPickupDown, false),
             (InputIo.NgCarrierGripperOpen, true), (InputIo.NgCarrierGripperClosed, false));
+        Assert.True(await station.HomeHorizontalAsync());
         using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(5));
         var waiting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var resumed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -577,6 +578,7 @@ public sealed class InspectionTests
             new VirtualLightController(),
             new LightingSettings(),
             recipes, VirtualTestSupport.CreateHeightController(), new() { PortName = "Virtual" });
+        io.SetInput(InputIo.InspectionBackupPlateDown, true);
         Assert.True(await inspector.HomeHorizontalAsync());
         if (live)
             await inspector.StartLiveViewAsync();
@@ -710,7 +712,7 @@ public sealed class InspectionTests
             camera,
             new VirtualLightController(),
             new LightingSettings { StabilizationDelayMilliseconds = 0 },
-            recipes, VirtualTestSupport.CreateHeightController(), new() { PortName = "Virtual" });
+            recipes, VirtualTestSupport.CreateHeightController(), new() { PortName = "Virtual", RepeatDelayMilliseconds = 0 });
 
         io.Initialize();
         motion.Initialize();
@@ -819,6 +821,7 @@ public sealed class InspectionTests
         Assert.False(work.Completed);
 
         var position = motion.Position;
+        transferSettings.CarrierPickupPosition = new() { X = position.X, Y = position.Y };
         transferSettings.ShuttlePlacePosition = new AxisPosition
         {
             X = position.X,

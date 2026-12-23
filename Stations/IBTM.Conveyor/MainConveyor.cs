@@ -70,7 +70,10 @@ public sealed class MainConveyor : AutoUnit
         {
             return !IsNgTransferRequired
                 && _inspection.IsTransferAllowed
-                && _inspection.IsRearDischargeReady;
+                && (_inspection.IsRearDischargeReady
+                    || _inspection.Step is InspectionStationState.WaitingForBackupDown
+                        && _inspection.Station.CarrierSeated && _inspection.IsClear && _inspection.IsProbeRetracted
+                        && MotionServiceBase.IsReadyAndStopped(_inspection.Motion.Feedback));
         }
     }
 
@@ -151,8 +154,7 @@ public sealed class MainConveyor : AutoUnit
                     case MainConveyorState.PreparingInspectionCarrier:
                         EnterStep(state);
                         var inspectionJob = _inspection.Station.CurrentJob;
-                        await _inspection.Station.SetStopperUpAsync(true, cancellationToken);
-                        await _inspection.Station.SetBackupPlateUpAsync(false, cancellationToken);
+                        await _inspection.LowerCarrierOntoBeltAsync(raiseStopper: !_units.Inspection, cancellationToken);
                         cancellationToken.ThrowIfCancellationRequested();
                         if (!_inspection.InspectionRequested
                             && NextTransfer is MainConveyorState.DischargingInspectionCarrier
@@ -205,7 +207,21 @@ public sealed class MainConveyor : AutoUnit
                             if (rearReleased.Task.IsCompleted)
                                 continue;
                             _inspection.Station.RequireCurrentJob(departingJob);
-                            await _inspection.Station.ReleaseAsync(cancellationToken);
+                            var heldForRear = !_inspection.IsRearDischargeReady;
+                            if (heldForRear)
+                            {
+                                // The stopper stayed down while S3 held the carrier off the belt.
+                                await _inspection.LowerCarrierOntoBeltAsync(raiseStopper: false, cancellationToken);
+                                while (!_inspection.IsRearDischargeReady && !rearReleased.Task.IsCompleted)
+                                    await WaitForChangeAsync(cancellationToken);
+                                if (rearReleased.Task.IsCompleted)
+                                    continue;
+                                _inspection.Station.RequireCurrentJob(departingJob);
+                            }
+                            _inspection.ClearInspectionRequest();
+                            if (!heldForRear || _inspection.Station.Stopper != StationCylinderState.Down
+                                || Io.GetOutput(OutputIo.InspectionStopperUp))
+                                await _inspection.Station.ReleaseAsync(cancellationToken);
 
                             if (rearReleased.Task.IsCompleted)
                                 continue;
@@ -279,7 +295,7 @@ public sealed class MainConveyor : AutoUnit
                         break;
                     case MainConveyorState.WaitingForInspectionTransfer:
                         EnterStep(state, waitingFor:
-                            "inspection gantry operation complete; carrier seating moves to NG pickup before raising S3");
+                            "inspection gantry operation complete; waiting position or NG pickup confirmed before raising S3");
                         break;
                     case MainConveyorState.WaitingForPcbPlacement:
                         EnterStep(state, waitingFor:
@@ -358,8 +374,14 @@ public sealed class MainConveyor : AutoUnit
         if (_inspection.Station.Completed)
         {
             // 검사 완료: 바로 배출할 수 없으면 플레이트를 올려 벨트에서 분리한다.
-            if (IsTransferPaused || _inspection.Station.CarrierSeated)
+            if (IsTransferPaused)
                 return transfer;
+            if (_inspection.Station.CarrierSeated)
+            {
+                if (IsNgTransferRequired && _inspection.IsClear && !_inspection.IsAtCarrierPickup)
+                    return MainConveyorState.RaisingInspectionCarrier;
+                return transfer;
+            }
             if (!IsNgTransferRequired
                 && _inspection.IsTransferAllowed
                 && DownstreamReady)
@@ -424,7 +446,7 @@ public sealed class MainConveyor : AutoUnit
         cancellationToken.ThrowIfCancellationRequested();
 
         // Preserve the support under an interrupted placement/fastening operation.
-        // Keep Station 3 supported while an NG transfer has not released its grip.
+        // START checks the held NG carrier separately before lowering S3.
         var preparation = new List<Task>(3);
         if (!_placement.CarrierPresent && _placement.BackupPlate != StationCylinderState.Down)
             preparation.Add(_placement.SetBackupPlateUpAsync(false, cancellationToken));
@@ -597,7 +619,7 @@ public sealed class MainConveyor : AutoUnit
             }
         }
 
-        // S3는 플레이트 DOWN, 스토퍼 UP 상태에서 검사한다.
+        // S3는 검사 준비 단계에서 백업을 제어한다.
         if (!ReferenceEquals(destination, _inspection.Station))
             await destination.SeatAsync(cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();

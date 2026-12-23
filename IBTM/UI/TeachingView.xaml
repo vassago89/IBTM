@@ -251,27 +251,28 @@
                             <StackPanel>
                                 <TextBlock Text="{ui:Text 'Fastening parameters'}" FontWeight="SemiBold" Margin="0,0,0,6"/>
                                 <Grid HorizontalAlignment="Left" MaxWidth="470" Grid.IsSharedSizeScope="True">
+                                    <Grid.Resources>
+                                        <Style x:Key="PickupFeedRow" TargetType="Grid">
+                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding SelectedPoint.Position.Bolt.Head}" Value="{x:Static core:FasteningHead.Pickup}">
+                                                    <Setter Property="Visibility" Value="Visible"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Grid.Resources>
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="Auto" SharedSizeGroup="FeedStage"/>
                                         <ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/>
                                     </Grid.ColumnDefinitions>
                                     <Grid.RowDefinitions>
-                                        <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
+                                        <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
+                                        <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
                                     </Grid.RowDefinitions>
                                     <TextBlock Grid.Column="1" Text="{ui:Text 'Z descent (mm)'}" Margin="0,0,8,4" TextWrapping="Wrap"/>
                                     <TextBlock Grid.Column="2" Text="{ui:Text 'Time (s)'}" Margin="0,0,8,4"/>
                                     <TextBlock Grid.Column="3" Text="{ui:Text 'Maximum torque'}" Margin="0,0,0,4" TextWrapping="Wrap"/>
-                                    <Grid Grid.Row="1" Grid.ColumnSpan="4" Margin="0,0,0,4">
-                                        <Grid.Style>
-                                            <Style TargetType="Grid">
-                                                <Setter Property="Visibility" Value="Collapsed"/>
-                                                <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding SelectedPoint.Position.Bolt.Head}" Value="{x:Static core:FasteningHead.Pickup}">
-                                                        <Setter Property="Visibility" Value="Visible"/>
-                                                    </DataTrigger>
-                                                </Style.Triggers>
-                                            </Style>
-                                        </Grid.Style>
+                                    <Grid Grid.Row="1" Grid.ColumnSpan="4" Margin="0,0,0,4" Style="{StaticResource PickupFeedRow}">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="Auto" SharedSizeGroup="FeedStage"/>
                                             <ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/>
@@ -285,6 +286,24 @@
                                     <TextBox Grid.Row="2" Grid.Column="1" x:Name="FasteningFeedDistanceInput" Margin="0,0,8,0" ToolTip="{ui:Text '0 = no movement'}" Text="{Binding SelectedPoint.Position.Bolt.FeedDistance, UpdateSourceTrigger=LostFocus, ValidatesOnExceptions=True}"/>
                                     <TextBox Grid.Row="2" Grid.Column="2" x:Name="FasteningFeedSecondsInput" Margin="0,0,8,0" Text="{Binding SelectedPoint.Position.Bolt.FeedSeconds, UpdateSourceTrigger=LostFocus, ValidatesOnExceptions=True}"/>
                                     <TextBox Grid.Row="2" Grid.Column="3" x:Name="FasteningMaximumTorqueInput" Text="{Binding SelectedPoint.Position.Bolt.MaximumTorque, TargetNullValue='', UpdateSourceTrigger=LostFocus, ValidatesOnExceptions=True}"/>
+                                    <Grid Grid.Row="3" Grid.ColumnSpan="4" Margin="0,10,0,0" Style="{StaticResource PickupFeedRow}">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" SharedSizeGroup="FeedStage"/>
+                                            <ColumnDefinition Width="*"/><ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
+                                        </Grid.RowDefinitions>
+                                        <TextBlock Grid.Column="1" Text="{ui:Text 'Z lift offset (mm)'}" Margin="0,0,8,4" TextWrapping="Wrap"/>
+                                        <TextBlock Grid.Column="2" Text="{ui:Text 'Z descent time (s)'}" Margin="0,0,0,4" TextWrapping="Wrap"/>
+                                        <TextBlock Grid.Row="1" Text="{ui:Text 'Retightening'}" Margin="0,0,12,0" VerticalAlignment="Center"/>
+                                        <TextBox Grid.Row="1" Grid.Column="1" x:Name="RetighteningZOffsetInput" Margin="0,0,8,0"
+                                            ToolTip="{ui:Text 'Lift from the actual stop Z. Blank = return to final tightening start Z.'}"
+                                            Text="{Binding SelectedPoint.Position.Bolt.RetighteningZOffset, TargetNullValue='', UpdateSourceTrigger=LostFocus, ValidatesOnExceptions=True}"/>
+                                        <TextBox Grid.Row="1" Grid.Column="2" x:Name="RetighteningFeedSecondsInput"
+                                            ToolTip="{ui:Text 'Blank = use final tightening time.'}"
+                                            Text="{Binding SelectedPoint.Position.Bolt.RetighteningFeedSeconds, TargetNullValue='', UpdateSourceTrigger=LostFocus, ValidatesOnExceptions=True}"/>
+                                    </Grid>
                                 </Grid>
                             </StackPanel>
                         </Border>

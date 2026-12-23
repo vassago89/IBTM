@@ -37,7 +37,7 @@ public enum InspectionStationState
     [Description("Returning to Waiting Position")]
     ReturningToWaitingPosition,
 
-    [Description("NG pickup: move / raise carrier")]
+    [Description("Positioning and raising the S3 backup")]
     SeatingCarrier,
 
     [Description("Waiting for carrier transfers")]
@@ -51,6 +51,9 @@ public enum InspectionStationState
 
     [Description("Waiting for NG Shuttle Down")]
     WaitingForShuttleDown,
+
+    [Description("Waiting for S3 backup down")]
+    WaitingForBackupDown,
 }
 
 internal enum InspectionPointKind

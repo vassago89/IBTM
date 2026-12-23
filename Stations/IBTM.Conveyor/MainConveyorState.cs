@@ -46,7 +46,7 @@ public enum MainConveyorState
     [Description("Waiting for S3 inspection")]
     WaitingForInspection,
 
-    [Description("Waiting for transfer at NG pickup")]
+    [Description("Waiting for S3 transfer")]
     WaitingForInspectionTransfer,
 
 }

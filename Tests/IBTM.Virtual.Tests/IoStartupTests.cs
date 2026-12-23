@@ -266,6 +266,59 @@ public sealed class IoStartupTests
         Assert.False(io.GetOutput(OutputIo.PickupBoltStart));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task IdleResetPulsesBothHeadsWithoutReinitializingTheMachine(bool controllerAlarm)
+    {
+        await using var services = CreateServices();
+        var machine = services.GetRequiredService<MachineController>();
+        var state = services.GetRequiredService<MachineState>();
+        var io = services.GetRequiredService<StartupIo>();
+        var pickup = services.GetRequiredKeyedService<IBoltHead>(FasteningHead.Pickup);
+        services.GetRequiredService<VirtualIoService>().SetInput(InputIo.ServoMainContactorOn, true);
+        await machine.InitializeAsync();
+        try
+        {
+            await WaitUntilAsync(() => state.ServoPowerOn && !state.FeedbackReadiness.Faulted);
+            if (controllerAlarm)
+            {
+                var bus = (VirtualAdcBus)services.GetRequiredKeyedService<IAdcBus>(FasteningHead.Pickup);
+                var slave = services.GetRequiredService<MachineSettings>().Hantas.PickupSlaveAddress;
+                await pickup.SelectPresetAsync(1);
+                bus.SetNextFasteningResult(slave, AdcEventStatus.Error);
+                Assert.False((await pickup.TightenAsync()).Success);
+                await Assert.ThrowsAsync<InvalidOperationException>(() => pickup.CheckReadyAsync());
+            }
+
+            Assert.Equal(MachineAlarm.None, state.Alarm);
+            Assert.True(machine.IsResetAllowed);
+            var initializations = io.Initializations;
+            var resets = new List<(OutputIo, bool)>();
+            io.BeforeOutputWrite = (output, on) =>
+            {
+                if (output is OutputIo.ShootingBoltReset or OutputIo.PickupBoltReset)
+                    resets.Add((output, on));
+            };
+
+            await machine.ResetAsync();
+
+            Assert.Equal(new[]
+            {
+                (OutputIo.ShootingBoltReset, true), (OutputIo.ShootingBoltReset, false),
+                (OutputIo.PickupBoltReset, true), (OutputIo.PickupBoltReset, false),
+            }, resets);
+            Assert.Equal(initializations, io.Initializations);
+            Assert.Equal(MachineAlarm.None, state.Alarm);
+            await pickup.CheckReadyAsync();
+        }
+        finally
+        {
+            io.BeforeOutputWrite = null;
+            await machine.ShutdownAsync();
+        }
+    }
+
     [Fact]
     public async Task StopDuringResetAdmissionPreventsHardwareInitialization()
     {
@@ -315,8 +368,11 @@ public sealed class IoStartupTests
         owner.Cancel();
         var acknowledged = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var acknowledgements = 0;
+        var headResets = 0;
         io.BeforeOutputWrite = (output, on) =>
         {
+            if (on && output is OutputIo.ShootingBoltReset or OutputIo.PickupBoltReset)
+                Interlocked.Increment(ref headResets);
             if (output == OutputIo.Buzzer && !on)
             {
                 Interlocked.Increment(ref acknowledgements);
@@ -359,6 +415,7 @@ public sealed class IoStartupTests
             Assert.False(machine.IsResetting);
             Assert.Equal(outputStillOn ? MachineAlarm.MainConveyor : MachineAlarm.None, state.Alarm);
             Assert.Equal(initializations + (outputStillOn ? 0 : 1), io.Initializations);
+            Assert.Equal(outputStillOn ? 0 : 2, headResets);
             Assert.Equal(outputStillOn, io.GetOutput(OutputIo.MainConveyorRun));
         }
         finally

@@ -181,6 +181,7 @@ public sealed class LightingTests
         var inspector = services.GetRequiredService<InspectionStation>();
         var recipe = services.GetRequiredService<RecipeManager>().Current;
         var motion = services.GetRequiredKeyedService<IXyMotion>(MotionGroup.InspectionGantry);
+        services.GetRequiredService<IIoService>().Initialize();
         motion.Initialize();
         Assert.True(await inspector.HomeHorizontalAsync());
         recipe.BoltInspection.LightLevel = 91;

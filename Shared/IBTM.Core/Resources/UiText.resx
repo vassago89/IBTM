@@ -1189,8 +1189,8 @@ Operation failed Check controller status</value>
   <data name="ng pick" xml:space="preserve">
     <value>NG Pick</value>
   </data>
-  <data name="ng pickup: move / raise carrier" xml:space="preserve">
-    <value>NG pickup: move / lift</value>
+  <data name="positioning and raising the s3 backup" xml:space="preserve">
+    <value>Positioning and raising the S3 backup</value>
   </data>
   <data name="ng shuttle" xml:space="preserve">
     <value>NG Shuttle</value>
@@ -1640,8 +1640,8 @@ Operation failed Check controller status</value>
   <data name="raise ng pickup (up=on, down=off)" xml:space="preserve">
     <value>Raise NG pickup (UP=ON, DOWN=OFF)</value>
   </data>
-  <data name="raise ng pickup before xy movement" xml:space="preserve">
-    <value>Raise NG pickup before XY movement</value>
+  <data name="raise the ng pickup and turn off its down output before xy movement" xml:space="preserve">
+    <value>Raise the NG pickup and turn off its down output before XY movement</value>
   </data>
   <data name="raise placement cylinders" xml:space="preserve">
     <value>Raise placement cylinders</value>
@@ -2408,8 +2408,8 @@ Speed   Configured axis speed</value>
   <data name="waiting for transfer" xml:space="preserve">
     <value>Waiting for Transfer</value>
   </data>
-  <data name="waiting for transfer at ng pickup" xml:space="preserve">
-    <value>Waiting for transfer at NG pickup</value>
+  <data name="waiting for s3 transfer" xml:space="preserve">
+    <value>Waiting for S3 transfer</value>
   </data>
   <data name="waiting for transfer supports" xml:space="preserve">
     <value>Waiting for supports</value>
@@ -2824,8 +2824,41 @@ Speed   Configured axis speed</value>
   <data name="completed" xml:space="preserve">
     <value>Completed</value>
   </data>
-  <data name="ready for placement handoff" xml:space="preserve">
-    <value>Ready for Placement handoff</value>
+  <data name="place held pcb on first unfinished heat sink" xml:space="preserve">
+    <value>Place held PCB on first unfinished heat sink</value>
+  </data>
+  <data name="check placement conditions" xml:space="preserve">
+    <value>Check placement conditions</value>
+  </data>
+  <data name="placement: vacuum is on but the pcb is not detected. check the grip." xml:space="preserve">
+    <value>Placement: vacuum is ON but the PCB is not detected. Check the grip.</value>
+  </data>
+  <data name="check the held pcb and the remaining placement target at s1." xml:space="preserve">
+    <value>Check the held PCB and the remaining placement target at S1.</value>
+  </data>
+  <data name="placement: check lift up, ipm up, support feedback and stopped axes." xml:space="preserve">
+    <value>Placement: check lift up, IPM up, support feedback and stopped axes.</value>
+  </data>
+  <data name="check both handoff positions and grips, or the placement y for the first unfinished heat sink." xml:space="preserve">
+    <value>Check both handoff positions and grips, or the Placement Y for the first unfinished heat sink.</value>
+  </data>
+  <data name="confirm supply fixer and gripper release before leaving handoff." xml:space="preserve">
+    <value>Confirm Supply fixer and gripper release before leaving handoff.</value>
+  </data>
+  <data name="ready to resume pcb handoff" xml:space="preserve">
+    <value>Ready to resume PCB handoff</value>
+  </data>
+  <data name="check pcb handoff conditions" xml:space="preserve">
+    <value>Check PCB handoff conditions</value>
+  </data>
+  <data name="supply: check the gripper open and closed sensors. exactly one must be on." xml:space="preserve">
+    <value>Supply · Check the gripper open and closed sensors. Exactly one must be ON.</value>
+  </data>
+  <data name="supply: check the rotated and unrotated sensors. exactly one must be on." xml:space="preserve">
+    <value>Supply · Check the rotated and unrotated sensors. Exactly one must be ON.</value>
+  </data>
+  <data name="supply: {0} axis · {1}" xml:space="preserve">
+    <value>Supply · {0} axis · {1}</value>
   </data>
   <data name="i/o feedback unavailable" xml:space="preserve">
     <value>I/O feedback unavailable</value>
@@ -3297,6 +3330,10 @@ Supply: PCB 1, travel Z</value>
   <data name="closes the connection if the sdk does not finish a request. does not change the fixed hcomm response timeout." xml:space="preserve"><value>SDK timeout disconnects HComm response timeout fixed at 1 s</value></data>
   <data name="final tightening before retightening" xml:space="preserve"><value>First final tightening</value></data>
   <data name="retightening" xml:space="preserve"><value>Retightening</value></data>
+  <data name="z lift offset (mm)" xml:space="preserve"><value>Z lift offset (mm)</value></data>
+  <data name="z descent time (s)" xml:space="preserve"><value>Z descent time (s)</value></data>
+  <data name="lift from the actual stop z. blank = return to final tightening start z." xml:space="preserve"><value>Lift from the actual stop Z. Blank = return to final tightening start Z.</value></data>
+  <data name="blank = use final tightening time." xml:space="preserve"><value>Blank = use final tightening time.</value></data>
   <data name="extra runs on the last ipm bolt per pcb (0 = off)" xml:space="preserve"><value>Extra runs on the last IPM bolt per PCB (0 = off)</value></data>
   <data name="check the tightening direction." xml:space="preserve"><value>Check the tightening direction</value></data>
   <data name="exclude data matrix from ng" xml:space="preserve"><value>Exclude Data Matrix NG</value></data>
@@ -3557,7 +3594,15 @@ Supply: PCB 1, travel Z</value>
   <data name="test height" xml:space="preserve"><value>Test height</value></data>
   <data name="move to the selected point and measure; bolts measure all three references first" xml:space="preserve"><value>Move to the selected point and measure; bolts measure all three references first</value></data>
   <data name="lower the inspection backup before measuring" xml:space="preserve"><value>Lower the inspection backup before measuring</value></data>
-  <data name="stop inspection xy before lowering the lvdt" xml:space="preserve"><value>Stop inspection XY before lowering the LVDT</value></data>
+  <data name="stop inspection xy before operating the ng pickup, lvdt or s3 backup" xml:space="preserve"><value>Stop inspection XY before operating the NG pickup, LVDT or S3 backup</value></data>
+  <data name="lower the s3 backup before xy movement" xml:space="preserve"><value>Lower the S3 backup before XY movement</value></data>
+  <data name="waiting for s3 backup down" xml:space="preserve"><value>Waiting for S3 backup down</value></data>
+  <data name="check the s3 pickup position and raise the lvdt." xml:space="preserve"><value>Check the S3 pickup position and raise the LVDT.</value></data>
+  <data name="to resume ng transfer, confirm pickup up, gripper closed, s3 empty and main conveyor stopped." xml:space="preserve"><value>To resume NG transfer, confirm pickup up, gripper closed, S3 empty and main conveyor stopped.</value></data>
+  <data name="check the inspection waiting position and raise the lvdt." xml:space="preserve"><value>Check the inspection waiting position and raise the LVDT.</value></data>
+  <data name="stop inspection xy and raise the lvdt before lifting the s3 backup." xml:space="preserve"><value>Stop inspection XY and raise the LVDT before lifting the S3 backup.</value></data>
+  <data name="check the stopped conveyor, s3 carrier and raised pickup." xml:space="preserve"><value>Check the stopped conveyor, S3 carrier and raised pickup.</value></data>
+  <data name="confirm the conveyor is stopped and the s3 stopper is up before lowering the backup." xml:space="preserve"><value>Confirm the conveyor is stopped and the S3 stopper is up before lowering the backup.</value></data>
   <data name="mark midpoint: x {0:+0.###;-0.###;0} mm / y {1:+0.###;-0.###;0} mm / rotation {2:+0.###;-0.###;0}°" xml:space="preserve"><value>Mark midpoint: X {0:+0.###;-0.###;0} mm / Y {1:+0.###;-0.###;0} mm / Rotation {2:+0.###;-0.###;0}°</value></data>
   <data name="measured: {0:0.###} mm" xml:space="preserve"><value>Measured: {0:0.###} mm</value></data>
   <data name="reference: {0:0.###} mm / height: {1:0.###} mm" xml:space="preserve"><value>Reference: {0:0.###} mm / Height: {1:0.###} mm</value></data>
@@ -3572,8 +3617,7 @@ Supply: PCB 1, travel Z</value>
   <data name="start blocked" xml:space="preserve"><value>Start conditions</value></data>
   <data name="vacuum releases on start" xml:space="preserve"><value>Vacuum releases on start</value></data>
   <data name="reinspect on start" xml:space="preserve"><value>Reinspect on start</value></data>
-  <data name="supply: support the pcb and release the fixer and gripper" xml:space="preserve"><value>Supply · Support the PCB, then select Release fixer / gripper</value></data>
-  <data name="placement: support the pcb and release vacuum" xml:space="preserve"><value>Placement · Support the PCB, then select Release vacuum</value></data>
+  <data name="placement: vacuum output on without suction. check the pcb and release vacuum." xml:space="preserve"><value>Placement · Vacuum output ON without suction. Check the PCB and release vacuum.</value></data>
   <data name="s2: hold the bolt and switch off the pickup head vacuum pump" xml:space="preserve"><value>S2 · Support the bolt. In Individual I/O, switch off Pickup head vacuum pump if it is ON. Remove the bolt and check that pickup vacuum detection is OFF</value></data>
   <data name="s3: support the carrier and open the gripper" xml:space="preserve"><value>S3 · Support the carrier, then select Open gripper</value></data>
   <data name="placement: remove the pcb before homing" xml:space="preserve"><value>Placement · Remove the PCB from the handler before running HOME ALL</value></data>
@@ -3661,6 +3705,9 @@ Supply: PCB 1, travel Z</value>
   </data>
   <data name="adc {0}/{1} status monitor is disconnected." xml:space="preserve">
     <value>ADC {0}/{1} status monitor is disconnected.</value>
+  </data>
+  <data name="adc {0}/{1}: pickup stop timeout; run={2}, ready={3}." xml:space="preserve">
+    <value>ADC {0}/{1}: pickup stop timeout; RUN={2}, READY={3}.</value>
   </data>
   <data name="adc {0}/{1}: ready timeout after preset selection; requested preset={2}, actual preset={3}, ready={4}; last rejection={5}." xml:space="preserve">
     <value>ADC {0}/{1}: READY timeout after preset selection; requested preset={2}, actual preset={3}, READY={4}; last rejection={5}.</value>
@@ -3878,8 +3925,8 @@ Supply: PCB 1, travel Z</value>
   <data name="inspection has no active carrier job." xml:space="preserve">
     <value>Inspection has no active carrier job.</value>
   </data>
-  <data name="inspection requires a present carrier, plate down, stopper up, stopped belt and clear pickup." xml:space="preserve">
-    <value>Inspection requires a present carrier, plate DOWN, stopper UP, stopped belt and clear pickup.</value>
+  <data name="inspection requires a present carrier, plate down, confirmed stopper position, stopped belt and clear pickup." xml:space="preserve">
+    <value>Inspection requires a present carrier, plate DOWN, confirmed stopper position, stopped belt and clear pickup.</value>
   </data>
   <data name="invalid ajin position (axis={0}, position={1}, millimeters={2})." xml:space="preserve">
     <value>Invalid AJIN position (axis={0}, position={1}, millimeters={2}).</value>
@@ -3964,9 +4011,6 @@ Supply: PCB 1, travel Z</value>
   </data>
   <data name="move fastech z" xml:space="preserve">
     <value>Move FASTECH Z</value>
-  </data>
-  <data name="ng carrier pickup must be raised before inspection xy movement." xml:space="preserve">
-    <value>NG carrier pickup must be raised before inspection XY movement.</value>
   </data>
   <data name="ng transfer feedback is already attached." xml:space="preserve">
     <value>NG transfer feedback is already attached.</value>
@@ -4119,8 +4163,8 @@ Supply: PCB 1, travel Z</value>
   <data name="release placement vacuum before starting." xml:space="preserve">
     <value>Release Placement vacuum before starting.</value>
   </data>
-  <data name="remove the supply pcb before starting a new run." xml:space="preserve">
-    <value>Remove the Supply PCB before starting a new run.</value>
+  <data name="check the supply gripper, rotation and stopped axes before resuming pcb handoff." xml:space="preserve">
+    <value>Check the Supply gripper, rotation and stopped axes before resuming PCB handoff.</value>
   </data>
   <data name="response timeout must be positive." xml:space="preserve">
     <value>Response timeout must be positive.</value>
@@ -4431,8 +4475,8 @@ Supply: PCB 1, travel Z</value>
   <data name="fastening horizontal movement requires both heads up. current pickup head: {0}; shooting head: {1}." xml:space="preserve">
     <value>Fastening horizontal movement requires both heads Up. Current pickup head: {0}; shooting head: {1}.</value>
   </data>
-  <data name="inspection/ng horizontal movement requires the pickup up. current lift: {0}." xml:space="preserve">
-    <value>Inspection/NG horizontal movement requires the pickup Up. Current lift: {0}.</value>
+  <data name="inspection xy requires the ng pickup up and its down output off. current lift: {0}." xml:space="preserve">
+    <value>Inspection XY requires the NG pickup Up and its down output OFF. Current lift: {0}.</value>
   </data>
   <data name="invalid or unchanged i/o counts: {0}. counts must fit the sdk channel address range and expose at least one i/o channel." xml:space="preserve">
     <value>Invalid or unchanged I/O counts: {0}. Counts must fit the SDK channel address range and expose at least one I/O channel.</value>

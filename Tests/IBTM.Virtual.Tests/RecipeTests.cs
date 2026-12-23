@@ -93,6 +93,7 @@ public sealed class RecipeTests
             Head = FasteningHead.Pickup,
             FeedDistance = 4, FeedSeconds = 0.8, MaximumTorque = 9,
             PreliminaryFeedDistance = 2, PreliminaryFeedSeconds = 0.5, PreliminaryMaximumTorque = 2.25,
+            RetighteningZOffset = 1.25, RetighteningFeedSeconds = 0.45,
         };
         var second = new BoltPoint { FeedDistance = 3, FeedSeconds = 1.2 };
         var store = VirtualTestSupport.OpenMachineStore();
@@ -103,6 +104,10 @@ public sealed class RecipeTests
         var loaded = recipes.Current.Pcb.BoltPoints;
         Assert.Equal((4, 0.8), (loaded[0].FeedDistance, loaded[0].FeedSeconds));
         Assert.Equal((2, 0.5), (loaded[0].PreliminaryFeedDistance, loaded[0].PreliminaryFeedSeconds));
+        Assert.Equal(1.25, loaded[0].RetighteningZOffset);
+        Assert.Equal(0.45, loaded[0].RetighteningFeedSeconds);
+        Assert.Null(loaded[1].RetighteningZOffset);
+        Assert.Null(loaded[1].RetighteningFeedSeconds);
         Assert.Equal(9, loaded[0].MaximumTorque);
         Assert.Equal(2.25, loaded[0].PreliminaryMaximumTorque);
         Assert.Null(loaded[1].MaximumTorque);
@@ -113,8 +118,12 @@ public sealed class RecipeTests
         Assert.Throws<ArgumentOutOfRangeException>(() => first.FeedDistance = -1);
         Assert.Throws<ArgumentOutOfRangeException>(() => first.FeedSeconds = 0);
         Assert.Throws<ArgumentOutOfRangeException>(() => first.PreliminaryFeedDistance = double.NaN);
+        Assert.Throws<ArgumentOutOfRangeException>(() => first.RetighteningZOffset = -1);
+        Assert.Throws<ArgumentOutOfRangeException>(() => first.RetighteningFeedSeconds = 0);
 
         loaded[0].PreliminaryFeedDistance = 6.25;
+        loaded[0].RetighteningZOffset = 0;
+        loaded[0].RetighteningFeedSeconds = null;
         loaded[0].PreliminaryMaximumTorque = null;
         loaded[1].MaximumTorque = 4.5;
         await recipes.SaveAsync(recipe.Name);
@@ -123,6 +132,8 @@ public sealed class RecipeTests
         await recipes.LoadAsync(recipe.Name);
         loaded = recipes.Current.Pcb.BoltPoints;
         Assert.Equal(6.25, loaded[0].PreliminaryFeedDistance);
+        Assert.Equal(0, loaded[0].RetighteningZOffset);
+        Assert.Null(loaded[0].RetighteningFeedSeconds);
         Assert.Null(loaded[0].PreliminaryMaximumTorque);
         Assert.Equal(9, loaded[0].MaximumTorque);
         Assert.Equal(4.5, loaded[1].MaximumTorque);

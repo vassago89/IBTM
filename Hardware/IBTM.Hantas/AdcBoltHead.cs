@@ -63,11 +63,11 @@ public sealed class AdcBoltHead : IBoltHead
 
     public AdcStatusMonitor Monitor => _bus.Monitor;
 
-    public async Task CheckReadyAsync(CancellationToken cancellationToken = default)
+    public async Task CheckReadyAsync(CancellationToken cancellationToken = default, bool waitForStop = false)
     {
         cancellationToken.ThrowIfCancellationRequested();
         _io.CheckReady();
-        RequireReady(await WaitForStatusAsync(cancellationToken));
+        RequireReady(await WaitForStatusAsync(cancellationToken, waitForStop: waitForStop));
     }
 
     private void RequireReady(AdcControllerStatus status)
@@ -78,7 +78,7 @@ public sealed class AdcBoltHead : IBoltHead
     }
 
     private async Task<AdcControllerStatus> WaitForStatusAsync(
-        CancellationToken cancellationToken, ushort? expectedPreset = null)
+        CancellationToken cancellationToken, ushort? expectedPreset = null, bool waitForStop = false)
     {
         var responseTimeoutMilliseconds = _connection.ResponseTimeoutMilliseconds;
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(responseTimeoutMilliseconds);
@@ -94,6 +94,8 @@ public sealed class AdcBoltHead : IBoltHead
         try
         {
             var status = await Monitor.WaitForSampleAsync(after, timeout.Token);
+            while (waitForStop && status.Alarm == 0 && (status.Running || !status.Ready) && !_io.GetOutput(_start))
+                status = await Monitor.WaitForSampleAsync(Stopwatch.GetTimestamp(), timeout.Token);
             while (expectedPreset is { } preset && status is { Alarm: 0, Running: false }
                 && (!status.Ready || status.Preset != preset)
                 && !_io.GetOutput(_start))
@@ -115,6 +117,9 @@ public sealed class AdcBoltHead : IBoltHead
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
+            if (waitForStop)
+                throw new TimeoutException(
+                    UiText.Format($"ADC {_portName}/{_slaveAddress}: pickup stop timeout; RUN={Monitor.Sample?.Status?.Running}, READY={Monitor.Sample?.Status?.Ready}."));
             if (waitingForReady)
                 throw new TimeoutException(
                     UiText.Format($"ADC {_portName}/{_slaveAddress}: READY timeout after preset selection; requested preset={expectedPreset}, actual preset={Monitor.Sample?.Status?.Preset}, READY={Monitor.Sample?.Status?.Ready}; last rejection={Monitor.Sample?.Rejection ?? UiText.Get("None")}."));

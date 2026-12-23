@@ -9,7 +9,7 @@ public interface IBoltHead
 {
     AdcStatusMonitor? Monitor { get; }
 
-    Task CheckReadyAsync(CancellationToken cancellationToken = default);
+    Task CheckReadyAsync(CancellationToken cancellationToken = default, bool waitForStop = false);
     Task ResetAsync(CancellationToken cancellationToken = default);
     Task SelectPresetAsync(ushort preset, CancellationToken cancellationToken = default, bool resetOnAlarm = true);
     Task<ushort> ReadTorqueCompensationAsync(ushort preset, CancellationToken cancellationToken = default);

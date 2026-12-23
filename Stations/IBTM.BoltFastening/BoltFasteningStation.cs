@@ -539,6 +539,7 @@ public sealed class BoltFasteningStation : AutoUnit
                     var isFinal = stage == BoltFasteningStage.Final;
                     var toolHead = bolt.Head;
                     var feedDistance = isPreliminary ? bolt.PreliminaryFeedDistance : bolt.FeedDistance;
+                    var feedSeconds = isPreliminary ? bolt.PreliminaryFeedSeconds : bolt.FeedSeconds;
                     var assembly = Station.GetAssembly(job, bolt.HeatSink);
                     BoltResult? preliminary = null;
                     if (isFinal)
@@ -631,68 +632,72 @@ public sealed class BoltFasteningStation : AutoUnit
                         }
                         case FasteningHead.Pickup:
                         {
-                            if (isPreliminary)
+                            if (!isPreliminary || Io.GetInput(InputIo.PickupHeadVacuumDetected))
                             {
-                                if (!Io.GetInput(InputIo.PickupHeadVacuumDetected))
+                                if (!isPreliminary)
+                                    await SetVacuumAsync(FasteningHead.Pickup, false, token);
+                                await MovePickupAsync(fasteningPosition, stage, token);
+                                break;
+                            }
+
+                            var retryCount = _settings.PickupRetryCount;
+                            for (var retry = 0; ; retry++)
+                            {
+                                token.ThrowIfCancellationRequested();
+                                var pickupStarted = Stopwatch.GetTimestamp();
+                                if (feeding)
+                                    await WaitForBoltSupplyAsync(FasteningHead.Pickup, token);
+                                var supplyFinished = Stopwatch.GetTimestamp();
+                                var feederPosition = _settings.PickupPosition ?? throw new InvalidOperationException(
+                                    UiText.Get("Teach the pickup feeder position before moving."));
+                                await MovePickupAsync(feederPosition, boltStage: null, token);
+                                token.ThrowIfCancellationRequested();
+                                var vacuumStarted = Stopwatch.GetTimestamp();
+                                if (feeding)
                                 {
-                                    var retryCount = _settings.PickupRetryCount;
-                                    for (var retry = 0; ; retry++)
+                                    if (_feeder.PickupEmptyAlarm is { } supplyAlarm)
+                                        throw new MaintenanceStopException(
+                                            UiText.Get("Pickup bolt supply stopped. Refill the feeder and RESET before resuming."), supplyAlarm);
+                                    Io.SetOutput(OutputIo.PickupHeadVacuumPump, true);
+                                    await Task.Delay(_settings.PickupVacuumDelayMilliseconds, token);
+                                    Io.SetOutput(OutputIo.PickupBoltDirection, false);
+                                }
+                                var liftStarted = Stopwatch.GetTimestamp();
+                                try
+                                {
+                                    if (feeding)
+                                        Io.SetOutput(OutputIo.PickupBoltStart, true);
+                                    await MoveZAsync(_settings.SafeZ, token);
+                                    var liftFinished = Stopwatch.GetTimestamp();
+                                    _log?.LogInformation(
+                                        "Bolt timing {Bolt}: IPM pickup attempt={Attempt}, feeding={Feeding}; "
+                                            + "supply wait={SupplyMs:F1} ms; vacuum wait={VacuumMs:F1} ms (configured={ConfiguredMs} ms); "
+                                            + "lift/rotation Z={Z} at {Speed} mm/s, elapsed={LiftMs:F1} ms; total={TotalMs:F1} ms.",
+                                        bolt.Id, retry + 1, feeding,
+                                        Stopwatch.GetElapsedTime(pickupStarted, supplyFinished).TotalMilliseconds,
+                                        Stopwatch.GetElapsedTime(vacuumStarted, liftStarted).TotalMilliseconds,
+                                        _settings.PickupVacuumDelayMilliseconds, _settings.SafeZ, _settings.Motion.ZSpeed,
+                                        Stopwatch.GetElapsedTime(liftStarted, liftFinished).TotalMilliseconds,
+                                        Stopwatch.GetElapsedTime(pickupStarted, liftFinished).TotalMilliseconds);
+                                    token.ThrowIfCancellationRequested();
+                                    if (!feeding || Io.GetInput(InputIo.PickupHeadVacuumDetected))
                                     {
-                                        token.ThrowIfCancellationRequested();
-                                        var pickupStarted = Stopwatch.GetTimestamp();
-                                        if (feeding)
-                                            await WaitForBoltSupplyAsync(FasteningHead.Pickup, token);
-                                        var supplyFinished = Stopwatch.GetTimestamp();
-                                        var feederPosition = _settings.PickupPosition ?? throw new InvalidOperationException(
-                                            UiText.Get("Teach the pickup feeder position before moving."));
-                                        await MovePickupAsync(feederPosition, boltStage: null, token);
-                                        token.ThrowIfCancellationRequested();
-                                        var vacuumStarted = Stopwatch.GetTimestamp();
-                                        if (feeding)
-                                        {
-                                            if (_feeder.PickupEmptyAlarm is { } supplyAlarm)
-                                                throw new MaintenanceStopException(
-                                                    UiText.Get("Pickup bolt supply stopped. Refill the feeder and RESET before resuming."), supplyAlarm);
-                                            Io.SetOutput(OutputIo.PickupHeadVacuumPump, true);
-                                            await Task.Delay(_settings.PickupVacuumDelayMilliseconds, token);
-                                            Io.SetOutput(OutputIo.PickupBoltDirection, false);
-                                        }
-                                        var liftStarted = Stopwatch.GetTimestamp();
-                                        try
-                                        {
-                                            if (feeding)
-                                                Io.SetOutput(OutputIo.PickupBoltStart, true);
-                                            await MoveZAsync(_settings.SafeZ, token);
-                                        }
-                                        finally
-                                        {
-                                            if (feeding)
-                                                Io.SetOutput(OutputIo.PickupBoltStart, false);
-                                        }
-                                        var liftFinished = Stopwatch.GetTimestamp();
-                                        _log?.LogInformation(
-                                            "Bolt timing {Bolt}: IPM pickup attempt={Attempt}, feeding={Feeding}; "
-                                                + "supply wait={SupplyMs:F1} ms; vacuum wait={VacuumMs:F1} ms (configured={ConfiguredMs} ms); "
-                                                + "lift/rotation Z={Z} at {Speed} mm/s, elapsed={LiftMs:F1} ms; total={TotalMs:F1} ms.",
-                                            bolt.Id, retry + 1, feeding,
-                                            Stopwatch.GetElapsedTime(pickupStarted, supplyFinished).TotalMilliseconds,
-                                            Stopwatch.GetElapsedTime(vacuumStarted, liftStarted).TotalMilliseconds,
-                                            _settings.PickupVacuumDelayMilliseconds, _settings.SafeZ, _settings.Motion.ZSpeed,
-                                            Stopwatch.GetElapsedTime(liftStarted, liftFinished).TotalMilliseconds,
-                                            Stopwatch.GetElapsedTime(pickupStarted, liftFinished).TotalMilliseconds);
-                                        token.ThrowIfCancellationRequested();
-                                        if (!feeding || Io.GetInput(InputIo.PickupHeadVacuumDetected))
-                                            break;
-                                        Io.SetOutput(OutputIo.PickupHeadVacuumPump, false);
-                                        if (retry >= retryCount)
-                                            throw new MaintenanceStopException(
-                                                UiText.Format($"IPM bolt {bolt.Id}, {bolt.HeatSink}: pickup vacuum not detected after {retry + 1} pickup attempts."));
+                                        await MovePickupAsync(fasteningPosition, stage, token);
+                                        break;
                                     }
                                 }
+                                finally
+                                {
+                                    if (feeding)
+                                        Io.SetOutput(OutputIo.PickupBoltStart, false);
+                                }
+                                Io.SetOutput(OutputIo.PickupHeadVacuumPump, false);
+                                if (retry >= retryCount)
+                                    throw new MaintenanceStopException(
+                                        UiText.Format($"IPM bolt {bolt.Id}, {bolt.HeatSink}: pickup vacuum not detected after {retry + 1} pickup attempts."));
                             }
-                            else
-                                await SetVacuumAsync(FasteningHead.Pickup, false, token);
-                            await MovePickupAsync(fasteningPosition, stage, token);
+                            if (feeding)
+                                await head.CheckReadyAsync(token, waitForStop: true);
                             break;
                         }
                         default:
@@ -772,16 +777,16 @@ public sealed class BoltFasteningStation : AutoUnit
                                     bolt.Id, fasteningPosition.Z, Stopwatch.GetElapsedTime(started, headStarted).TotalMilliseconds,
                                     toolHead, expectedHead, Stopwatch.GetElapsedTime(headStarted).TotalMilliseconds);
                             }
-                            Task FeedZAsync(double targetZ, CancellationToken feedToken)
+                            Task FeedZAsync(CancellationToken feedToken)
                             {
                                 feedToken.ThrowIfCancellationRequested();
+                                var targetZ = feedStartZ!.Value + feedDistance;
                                 var accelerationSeconds = _settings.FeedAccelerationSeconds
                                     ?? _settings.Motion.ZAccelerationSeconds ?? _settings.Motion.AccelerationSeconds;
                                 var decelerationSeconds = _settings.FeedDecelerationSeconds
                                     ?? _settings.Motion.ZDecelerationSeconds ?? _settings.Motion.DecelerationSeconds;
                                 var rampSeconds = accelerationSeconds + decelerationSeconds;
                                 // Keep the configured ramp times. Short moves form a triangle below the commanded speed.
-                                var feedSeconds = isPreliminary ? bolt.PreliminaryFeedSeconds : bolt.FeedSeconds;
                                 var velocity = feedSeconds < rampSeconds
                                     ? 2 * feedDistance * rampSeconds / (feedSeconds * feedSeconds)
                                     : feedDistance / (feedSeconds - rampSeconds / 2);
@@ -847,10 +852,13 @@ public sealed class BoltFasteningStation : AutoUnit
                                         if (!_motion.IsReady || _motion.IsMoving || !Io.GetOutput(OutputIo.PickupTableDown)
                                             || !Io.GetOutput(OutputIo.PickupHeadDown) || Io.GetOutput(OutputIo.ShootingHeadDown))
                                             throw new MotionInterlockException(UiText.Get("Fastening head or table feedback was lost."));
-                                        _log?.LogInformation("Bolt {Bolt}: IPM retightening {Run}/{Count}, start Z={Z}.",
-                                            bolt.Id, run, extraRuns, fasteningPosition.Z);
-                                        if (feedDistance > 0)
-                                            await MoveZAsync(fasteningPosition.Z, fastening.Token);
+                                        var stoppedZ = _motion.Position.Z;
+                                        var liftZ = bolt.RetighteningZOffset is { } offset
+                                            ? stoppedZ - offset : fasteningPosition.Z;
+                                        _log?.LogInformation("Bolt {Bolt}: IPM retightening {Run}/{Count}, stopped Z={StoppedZ}, lift to Z={LiftZ}.",
+                                            bolt.Id, run, extraRuns, stoppedZ, liftZ);
+                                        if (liftZ < stoppedZ)
+                                            await MoveZAsync(liftZ, fastening.Token);
                                         if (preset != _settings.PickupRetighteningPreset)
                                         {
                                             preset = _settings.PickupRetighteningPreset;
@@ -860,16 +868,21 @@ public sealed class BoltFasteningStation : AutoUnit
                                         fastening.Token.ThrowIfCancellationRequested();
                                         if (Io.GetOutput(OutputIo.PickupBoltStart))
                                             throw new MotionInterlockException(UiText.Get("Turn START OFF before fastening."));
-                                        feedStartZ = _motion.Position.Z;
-                                        if (feedDistance > 0)
-                                            await FeedZAsync(fasteningPosition.Z + feedDistance, fastening.Token);
                                     }
                                     var delayStarted = Stopwatch.GetTimestamp();
                                     if (startDelayMilliseconds > 0)
                                         await Task.Delay(startDelayMilliseconds, fastening.Token);
                                     fastening.Token.ThrowIfCancellationRequested();
-                                    if (isFinal && run == 0)
+                                    if (isFinal)
+                                    {
                                         feedStartZ = _motion.Position.Z;
+                                        if (run > 0)
+                                        {
+                                            // The lift follows the actual stop, but every repeat ends at the same taught target.
+                                            feedDistance = fasteningPosition.Z + bolt.FeedDistance - feedStartZ.Value;
+                                            feedSeconds = bolt.RetighteningFeedSeconds ?? bolt.FeedSeconds;
+                                        }
+                                    }
                                     _log?.LogInformation(
                                         "Bolt {Head}, {HeatSink}, point {Bolt}: starting {Controller}; dry run={DryRunMilliseconds} ms (0=wait for fastening result); "
                                             + "start delay configured={StartDelayMs} ms, actual={ActualDelayMs:F1} ms.",
@@ -879,8 +892,7 @@ public sealed class BoltFasteningStation : AutoUnit
                                     var started = Stopwatch.GetTimestamp();
                                     completed = await head.TightenAsync(
                                         fastening.Token,
-                                        run == 0 && feedDistance > 0
-                                            ? feedToken => FeedZAsync(feedStartZ!.Value + feedDistance, feedToken) : null,
+                                        feedDistance > 0 ? FeedZAsync : null,
                                         dryRunMilliseconds, RecordControllerResult, compensation,
                                         stopFeedOnCompletion: _settings.StopZFeedOnCompletion,
                                         approachAsync: approachPending ? ApproachBoltAsync : null,
@@ -952,7 +964,8 @@ public sealed class BoltFasteningStation : AutoUnit
                                 var nextShootingBolt = _units.ShootingBoltFeeder
                                     && nextBolt is { Head: FasteningHead.Shooting } ? nextBolt.Id : (Guid?)null;
                                 await ClearHeadAsync(toolHead, token, nextShootingBolt,
-                                    retractZ: nextBolt is null ? 0 : _settings.SafeZ);
+                                    retractZ: nextBolt is null ? 0 : _settings.SafeZ,
+                                    keepPickupTableDown: isPreliminary && nextBolt?.Head == FasteningHead.Pickup);
                             }
                         }
                         catch (Exception exception)
@@ -1220,7 +1233,7 @@ public sealed class BoltFasteningStation : AutoUnit
 
     private async Task ClearHeadAsync(
         FasteningHead head, CancellationToken cancellationToken, Guid? nextShootingBolt = null,
-        double? retractZ = null)
+        double? retractZ = null, bool keepPickupTableDown = false)
     {
         var targetZ = retractZ ?? _settings.SafeZ;
         var boltId = ActiveBolt?.Id;
@@ -1237,7 +1250,7 @@ public sealed class BoltFasteningStation : AutoUnit
         if (moving.IsCompleted)
             await moving;
         var headStarted = Stopwatch.GetTimestamp();
-        var raising = head == FasteningHead.Pickup
+        var raising = head == FasteningHead.Pickup && !keepPickupTableDown
             ? Task.WhenAll(RaiseCylindersAsync(clearance.Token),
                 Io.SetOutputAndWaitAsync(OutputIo.PickupTableDown, false, clearance.Token))
             : RaiseCylindersAsync(clearance.Token);
@@ -1256,7 +1269,7 @@ public sealed class BoltFasteningStation : AutoUnit
         await WaitForBothAsync(moving, raising);
         var finished = Stopwatch.GetTimestamp();
         _log?.LogInformation(
-            "Bolt timing {Bolt}/{Head}: clearance complete; head/table UP={HeadMs:F1} ms, retract Z={Z} in {ZMs:F1} ms, parallel={ParallelMs:F1} ms, total including vacuum OFF={TotalMs:F1} ms.",
+            "Bolt timing {Bolt}/{Head}: clearance complete; cylinder return={HeadMs:F1} ms, retract Z={Z} in {ZMs:F1} ms, parallel={ParallelMs:F1} ms, total including vacuum OFF={TotalMs:F1} ms.",
             boltId, head,
             Stopwatch.GetElapsedTime(headStarted, first == raising ? firstFinished : finished).TotalMilliseconds,
             targetZ, Stopwatch.GetElapsedTime(zStarted, first == moving ? firstFinished : finished).TotalMilliseconds,
@@ -1566,11 +1579,19 @@ public sealed class BoltFasteningStation : AutoUnit
         await MoveZAsync(_settings.SafeZ, cancellationToken);
         if (keepHeadUp && (PickupHeadPosition != StationCylinderState.Up || Io.GetOutput(OutputIo.PickupHeadDown)))
             await SetHeadDownAsync(FasteningHead.Pickup, false, cancellationToken);
-        if (atFeeder && (Io.GetOutput(OutputIo.PickupTableDown) || PickupTablePosition != StationCylinderState.Up))
-            await Io.SetOutputAndWaitAsync(OutputIo.PickupTableDown, false, cancellationToken);
-
         var expectedHead = atFeeder || keepHeadUp ? StationCylinderState.Up : PickupHeadPosition;
-        var expectedTable = atFeeder ? StationCylinderState.Up : PickupTablePosition;
+        var expectedTable = PickupTablePosition;
+        if (atFeeder)
+        {
+            var tableDown = Io.GetOutput(OutputIo.PickupTableDown);
+            if (ActiveStage == BoltFasteningStage.Preliminary && tableDown)
+                expectedTable = StationCylinderState.Down;
+            else if (tableDown || expectedTable != StationCylinderState.Up)
+            {
+                await Io.SetOutputAndWaitAsync(OutputIo.PickupTableDown, false, cancellationToken);
+                expectedTable = StationCylinderState.Up;
+            }
+        }
         using var move = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         void CheckClearance()
         {

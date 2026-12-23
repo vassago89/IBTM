@@ -434,6 +434,7 @@ public sealed class InspectionTeachingTests
         editor.SelectedPoint = editor.Points.Single(point => point.IsDataMatrix && point.HeatSink == heatSink);
         var inspector = services.GetRequiredService<InspectionStation>();
         var motion = services.GetRequiredKeyedService<IXyMotion>(MotionGroup.InspectionGantry);
+        services.GetRequiredService<IIoService>().Initialize();
         motion.Initialize();
         Assert.True(await inspector.HomeHorizontalAsync());
         Assert.False((await inspector.ReadBarcodeAsync(heatSink, CancellationToken.None)).Success);

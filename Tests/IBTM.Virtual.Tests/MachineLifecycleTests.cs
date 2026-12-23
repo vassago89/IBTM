@@ -1078,6 +1078,8 @@ public sealed class MachineLifecycleTests
             Assert.False(placer.Motion.Feedback.IsMoving);
             Assert.Equal(StartCheckState.HandoffReady, machine.StartChecks[StartArea.Supply]);
             Assert.Equal(StartCheckState.MaterialRemaining, machine.StartChecks[StartArea.Placement]);
+            Assert.True(io.GetOutput(OutputIo.PcbPlacementVacuumEjector));
+            Assert.False(io.GetInput(InputIo.PcbPlacementVacuumDetected));
         }
         finally
         {
@@ -1586,8 +1588,10 @@ public sealed class MachineLifecycleTests
         Assert.False(teaching.IsJogXAllowed);
     }
 
-    [Fact]
-    public async Task StoppedNgTransferStartsWithHeldCarrierAndPlacesItOnShuttle()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task StoppedNgTransferStartsWithHeldCarrierAndPlacesItOnShuttle(bool stopDuringLift)
     {
         var settings = FlowSettings();
         settings.Units = EnableOnly(MachineUnit.Inspection);
@@ -1627,10 +1631,24 @@ public sealed class MachineLifecycleTests
         Assert.Equal(StartBlockReason.None, machine.StartBlock);
         Assert.True(review.IsStartReviewAllowed);
         var pickupDescents = 0;
+        var backupLowerings = 0;
         io.OutputChanged += (output, on) =>
         {
             if (output == OutputIo.NgCarrierPickupDown && on)
                 pickupDescents++;
+            if (stopDuringLift && output == OutputIo.NgCarrierPickupDown && !on && gantry.IsTransferPending)
+                machine.Stop();
+            if (output == OutputIo.InspectionBackupPlateUp && !on && gantry.IsTransferPending)
+            {
+                Assert.True(gantry.IsAtCarrierPickup && gantry.IsRaised && gantry.IsProbeRetracted);
+                Assert.Equal(NgTransferGripperState.Closed, gantry.Gripper);
+                if (stopDuringLift)
+                {
+                    Assert.False(gantry.Station.CarrierPresent);
+                    Assert.False(io.GetOutput(OutputIo.MainConveyorRun));
+                }
+                backupLowerings++;
+            }
         };
         io.SetInput(InputIo.AutoMode, false);
         void StopDuringTransfer(double x, double y, double z)
@@ -1652,8 +1670,17 @@ public sealed class MachineLifecycleTests
             $"Inspection={gantry.NextStep}, Main={services.GetRequiredService<MainConveyor>().Step}, "
             + $"Completed={services.GetRequiredService<InspectionStation>().Station.Completed}, NG={services.GetRequiredService<InspectionStation>().HasNg}, "
             + $"Position={gantry.Motion.Feedback.Position}, Lift={gantry.Lift}, Gripper={gantry.Gripper}, Alarm={state.AlarmDetail}");
-        var stoppedX = gantry.Motion.Feedback.Position.X;
-        Assert.InRange(stoppedX, 40, 149);
+        if (stopDuringLift)
+        {
+            Assert.True(gantry.IsAtCarrierPickup);
+            Assert.Equal(StationCylinderState.Up, gantry.Station.BackupPlate);
+            await WaitUntilAsync(() => gantry.IsRaised);
+        }
+        else
+        {
+            Assert.False(state.IsError, state.AlarmDetail);
+            Assert.InRange(gantry.Motion.Feedback.Position.X, 40, 149);
+        }
         Assert.Equal(1, pickupDescents);
         Assert.False(gantry.Motion.Feedback.IsMoving);
         Assert.True(io.GetInput(InputIo.NgCarrierGripperClosed));
@@ -1666,6 +1693,18 @@ public sealed class MachineLifecycleTests
         Assert.False(state.IsError);
         Assert.Equal(StartBlockReason.None, machine.StartBlock);
         Assert.True(io.GetInput(InputIo.NgCarrierDetected));
+        if (stopDuringLift)
+        {
+            io.SetInput(InputIo.InspectionHeatSink1Present, true);
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+            await machine.StartAsync(timeout.Token);
+            Assert.Equal(MachineAlarm.NgCarrierTransfer, state.Alarm);
+            Assert.True(io.GetOutput(OutputIo.InspectionBackupPlateUp));
+            Assert.Equal(0, backupLowerings);
+            Assert.True(gantry.IsAtCarrierPickup);
+            io.SetInput(InputIo.InspectionHeatSink1Present, false);
+            await machine.ResetAsync();
+        }
         var restarted = machine.StartAsync();
         try
         {
@@ -1678,6 +1717,8 @@ public sealed class MachineLifecycleTests
                     + $"shuttle={io.GetInput(InputIo.NgShuttleCarrierDetected)}; held={io.GetInput(InputIo.NgCarrierDetected)}; "
                     + $"S3={gantry.Station.CarrierPresent}; {state.AlarmDetail}");
             Assert.Equal(MachineAlarm.None, state.Alarm);
+            Assert.Equal(1, backupLowerings);
+            Assert.Equal(2, pickupDescents);
         }
         finally
         {
@@ -1833,7 +1874,10 @@ public sealed class MachineLifecycleTests
         try
         {
             if (inspectionEnabled && !ng)
-                await WaitUntilAsync(() => inspection.IsRearDischargeReady);
+            {
+                await WaitUntilAsync(() => inspection.Step is InspectionStationState.WaitingForBackupDown);
+                Assert.False(inspection.IsRearDischargeReady);
+            }
             Assert.Equal(!expectNg,
                 conveyor.GetNextStep(io.GetOutput(OutputIo.MainConveyorRun)) == MainConveyorState.DischargingInspectionCarrier);
         }
@@ -3688,7 +3732,7 @@ public sealed class MachineLifecycleTests
     }
 
     [Fact]
-    public async Task InspectionSeatsAtPickupThenUsesSeparateWaitingPosition()
+    public async Task InspectionStaysAtWaitingPositionUntilBackupLowersThenReturnsAfterInspection()
     {
         await using var services = CreateInspectionServices(enableConveyor: true);
         services.GetRequiredService<UnitSettings>().BoltFastening = true;
@@ -3701,14 +3745,13 @@ public sealed class MachineLifecycleTests
         var transferSettings = services.GetRequiredService<NgCarrierTransferSettings>();
         transferSettings.WaitingPosition = new() { X = 15, Y = 35 };
         var waitingPosition = transferSettings.WaitingPosition;
-        var seatedAtPickup = false;
+        var seatedAtWaiting = false;
         io.OutputChanged += (output, on) =>
         {
             if (output == OutputIo.InspectionBackupPlateUp && on)
             {
-                Assert.True(VirtualTestSupport.IsAt(gantry.Motion.Feedback, transferSettings.CarrierPickupPosition!));
-                Assert.False(VirtualTestSupport.IsAt(gantry.Motion.Feedback, waitingPosition));
-                seatedAtPickup = true;
+                Assert.True(VirtualTestSupport.IsAt(gantry.Motion.Feedback, waitingPosition));
+                seatedAtWaiting = true;
             }
         };
         var barcodePosition = recipe.CarrierImages.Single(image => image.IsBarcode
@@ -3722,7 +3765,7 @@ public sealed class MachineLifecycleTests
         var waitedAfterSeating = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         inspection.Trace += message =>
         {
-            if (message.Contains(": WaitingForConveyor ", StringComparison.Ordinal))
+            if (message.Contains(": WaitingForBackupDown ", StringComparison.Ordinal))
                 waitedAfterSeating.TrySetResult();
         };
         var barcodeCaptured = false;
@@ -3741,17 +3784,26 @@ public sealed class MachineLifecycleTests
         {
             await waitedAfterSeating.Task.WaitAsync(TimeSpan.FromSeconds(2));
             Assert.Equal(StationCylinderState.Up, work.Station.BackupPlate);
-            Assert.True(seatedAtPickup);
+            Assert.True(seatedAtWaiting);
+            Assert.False(gantry.IsAtCarrierPickup);
             Assert.True(VirtualTestSupport.IsAt(gantry.Motion.Feedback, waitingPosition));
+            Assert.False(gantry.IsHorizontalMoveAllowed);
+            Assert.False(work.IsRearDischargeReady);
             Assert.False(barcodeCaptured);
             Assert.False(io.GetOutput(OutputIo.NgCarrierPickupDown));
             Assert.False(io.GetOutput(OutputIo.NgCarrierGripperClose));
 
-            await work.Station.PrepareToReceiveAsync(stop.Token);
+            await work.LowerCarrierOntoBeltAsync(raiseStopper: false, stop.Token);
+            Assert.Equal(StationCylinderState.Down, work.Station.Stopper);
             work.RequestInspection(work.Station.CurrentJob);
-            Assert.True(await VirtualTestSupport.WaitUntilAsync(() => work.Station.Completed, TimeSpan.FromSeconds(2)));
+            Assert.True(await VirtualTestSupport.WaitUntilAsync(() => work.Station.Completed || run.IsCompleted, TimeSpan.FromSeconds(4)),
+                $"Inspection step: {inspection.Step}");
+            Assert.True(work.Station.Completed, run.Exception?.ToString());
             Assert.True(barcodeCaptured);
             Assert.True(VirtualTestSupport.IsAt(gantry.Motion.Feedback, waitingPosition));
+            Assert.True(work.IsTransferAllowed);
+            work.ClearInspectionRequest();
+            Assert.False(work.IsTransferAllowed);
         }
         finally
         {
@@ -3762,7 +3814,69 @@ public sealed class MachineLifecycleTests
     }
 
     [Fact]
-    public async Task InspectionSeatingCancelledDuringPickupTravelDoesNotRaisePlate()
+    public async Task RestartedNgCarrierLowersBackupBeforeRepositioningForPickup()
+    {
+        await using var services = CreateInspectionServices(enableConveyor: true);
+        services.GetRequiredService<UnitSettings>().NgConveyor = true;
+        var machine = services.GetRequiredService<MachineController>();
+        var inspection = services.GetRequiredService<InspectionStation>();
+        var conveyor = services.GetRequiredService<MainConveyor>();
+        var io = services.GetRequiredService<VirtualIoService>();
+        await machine.InitializeAsync();
+        await machine.HomeAsync(CancellationToken.None);
+        await inspection.MoveToAsync(new() { X = 100, Y = 100 });
+        io.SetInput(InputIo.InspectionHeatSink1Present, true);
+        var station = inspection.Station;
+        await station.SeatAsync(CancellationToken.None);
+        var assembly = station.GetAssembly(HeatSinkSlot.HeatSink1);
+        assembly.PcbBarcode = null;
+        assembly.CompleteInspection();
+        station.Complete(station.CurrentJob);
+        Assert.False(inspection.IsAtCarrierPickup);
+        Assert.Equal(MainConveyorState.RaisingInspectionCarrier, conveyor.GetNextStep(false));
+        var picked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var moves = 0;
+        inspection.Motion.Feedback.MovingChanged += moving =>
+        {
+            if (!moving || picked.Task.IsCompleted)
+                return;
+            Assert.True(inspection.IsBackupLowered);
+            Assert.Equal(StationCylinderState.Up, station.Stopper);
+            Assert.False(io.GetOutput(OutputIo.MainConveyorRun));
+            moves++;
+        };
+        io.OutputChanged += (output, on) =>
+        {
+            if (output == OutputIo.InspectionBackupPlateUp && !on && moves == 0)
+            {
+                Assert.Equal(StationCylinderState.Up, station.Stopper);
+                Assert.False(io.GetOutput(OutputIo.MainConveyorRun));
+            }
+            if (output == OutputIo.NgCarrierPickupDown && on)
+            {
+                Assert.True(inspection.IsAtCarrierPickup);
+                Assert.Equal(StationCylinderState.Up, station.BackupPlate);
+                picked.TrySetResult();
+            }
+        };
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var inspecting = inspection.RunAsync(stop.Token);
+        var conveying = conveyor.RunAsync(stop.Token);
+        try
+        {
+            await picked.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            Assert.Equal(1, moves);
+        }
+        finally
+        {
+            stop.Cancel();
+            await Task.WhenAll(inspecting, conveying);
+            await machine.ShutdownAsync();
+        }
+    }
+
+    [Fact]
+    public async Task InspectionSeatingCancelledDuringWaitingPositionTravelDoesNotRaisePlate()
     {
         await using var services = CreateInspectionServices(enableConveyor: true);
         var machine = services.GetRequiredService<MachineController>();
@@ -3819,7 +3933,8 @@ public sealed class MachineLifecycleTests
         var transferSettings = services.GetRequiredService<NgCarrierTransferSettings>();
         transferSettings.WaitingPosition = new() { X = 15, Y = 35 };
         var waitingPosition = transferSettings.WaitingPosition;
-        services.GetRequiredService<VirtualCamera>().BoltsPresent = !ng;
+        if (ng)
+            services.GetRequiredService<RecipeManager>().Current.Pcb.BoltPoints[0].MinimumHeight = 0.05;
         services.GetRequiredService<UnitSettings>().NgConveyor = true;
         await machine.InitializeAsync();
         await machine.HomeAsync(CancellationToken.None);
@@ -3833,10 +3948,20 @@ public sealed class MachineLifecycleTests
         inspectedAssembly.PcbBarcode = "PCB-1";
 
         var inspected = false;
-        var returned = false;
+        var completing = false;
         var raises = 0;
         var conveyorSteps = new ConcurrentQueue<string>();
         conveyor.Trace += conveyorSteps.Enqueue;
+        pickup.Motion.Feedback.MovingChanged += moving =>
+        {
+            if (!moving)
+                return;
+            Assert.True(pickup.IsBackupLowered);
+            if (ng)
+                Assert.NotEqual(InspectionStationState.CompletingInspection, station.Step);
+            else if (completing)
+                Assert.Equal(InspectionStationState.CompletingInspection, station.Step);
+        };
         var beltStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var discharged = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         station.Trace += message =>
@@ -3855,18 +3980,21 @@ public sealed class MachineLifecycleTests
             {
                 Assert.False(work.Station.Completed);
                 Assert.False(io.GetOutput(OutputIo.MainConveyorRun));
-                returned = true;
+                completing = true;
             }
         };
         io.OutputChanged += (output, on) =>
         {
+            if (output == OutputIo.InspectionStopperUp && !ng && !rearReady && !discharged.Task.IsCompleted)
+                Assert.False(on);
             if (output == OutputIo.InspectionBackupPlateUp && on)
             {
                 Assert.True(work.Station.Completed);
                 Assert.Equal(InspectionStationState.SeatingCarrier, station.NextStep);
                 Assert.Equal(MainConveyorState.WaitingForInspectionTransfer, conveyor.Step);
                 Assert.False(io.GetOutput(OutputIo.MainConveyorRun));
-                Assert.True(VirtualTestSupport.IsAt(pickup.Motion.Feedback, services.GetRequiredService<NgCarrierTransferSettings>().CarrierPickupPosition!));
+                Assert.True(VirtualTestSupport.IsAt(pickup.Motion.Feedback,
+                    ng ? transferSettings.CarrierPickupPosition! : waitingPosition));
                 Interlocked.Increment(ref raises);
             }
             if (output == OutputIo.NgCarrierPickupDown && on && work.Station.CarrierPresent)
@@ -3878,7 +4006,7 @@ public sealed class MachineLifecycleTests
             if (output != OutputIo.MainConveyorRun || !on)
                 return;
             Assert.True(inspected);
-            Assert.True(returned);
+            Assert.True(completing);
             // NG pickup can already have removed the completed carrier from S3.
             Assert.Equal(ng ? AssemblyResult.Ng : AssemblyResult.Ok, inspectedAssembly.InspectionResult);
             if (!ng)
@@ -3886,7 +4014,10 @@ public sealed class MachineLifecycleTests
             if (conveyor.Step is MainConveyorState.DischargingInspectionCarrier)
             {
                 Assert.False(ng);
+                Assert.False(work.InspectionRequested);
                 Assert.True(work.IsRearDischargeReady);
+                Assert.Equal(StationCylinderState.Down, work.Station.Stopper);
+                Assert.Equal(StationCylinderState.Down, work.Station.BackupPlate);
                 Assert.True(VirtualTestSupport.IsAt(pickup.Motion.Feedback, waitingPosition));
                 discharged.TrySetResult();
             }
@@ -3949,6 +4080,8 @@ public sealed class MachineLifecycleTests
     public async Task InspectionArrivalYieldsToStation2RefillAndFrontReceiving(bool carrierWaitingAtS1)
     {
         await using var services = CreateInspectionServices(enableConveyor: true);
+        var transferSettings = services.GetRequiredService<NgCarrierTransferSettings>();
+        transferSettings.WaitingPosition = new() { X = 15, Y = 35 };
         var machine = services.GetRequiredService<MachineController>();
         var machineState = services.GetRequiredService<MachineState>();
         var io = services.GetRequiredService<VirtualIoService>();
@@ -4001,6 +4134,7 @@ public sealed class MachineLifecycleTests
                 return;
             Assert.True(work.InspectionRequested);
             Assert.True(work.IsAtInspectionPosition);
+            Assert.Equal(StationCylinderState.Down, work.Station.Stopper);
             Assert.False(io.GetOutput(OutputIo.MainConveyorRun));
             Assert.True(fastening.CarrierSeated);
             Assert.Equal(carrierWaitingAtS1, placement.CarrierSeated);
@@ -4015,6 +4149,8 @@ public sealed class MachineLifecycleTests
         {
             if (inspected)
                 return;
+            if (output == OutputIo.InspectionStopperUp && !plateMovesBeforeInspection.IsEmpty)
+                Assert.False(on);
             if (output == OutputIo.InspectionBackupPlateUp)
             {
                 Assert.False(work.InspectionRequested);
@@ -4024,9 +4160,7 @@ public sealed class MachineLifecycleTests
                     Assert.Equal(InspectionStationState.SeatingCarrier, inspection.NextStep);
                     Assert.Equal(MainConveyorState.WaitingForInspectionTransfer, conveyor.Step);
                     Assert.False(io.GetOutput(OutputIo.MainConveyorRun));
-                    Assert.True(VirtualTestSupport.IsAt(
-                        services.GetRequiredService<InspectionStation>().Motion.Feedback,
-                        services.GetRequiredService<NgCarrierTransferSettings>().CarrierPickupPosition!));
+                    Assert.True(VirtualTestSupport.IsAt(inspection.Motion.Feedback, transferSettings.WaitingPosition));
                 }
                 plateMovesBeforeInspection.Enqueue(on);
             }
@@ -4255,7 +4389,7 @@ public sealed class MachineLifecycleTests
     [Theory]
     [InlineData(true, false, false, StartCheckState.Empty)]
     [InlineData(true, false, true, StartCheckState.Empty)]
-    [InlineData(false, true, false, StartCheckState.MaterialRemaining)]
+    [InlineData(false, true, false, StartCheckState.HandoffReady)]
     [InlineData(false, false, false, StartCheckState.MaterialRemaining)]
     public async Task StartReviewDistinguishesVisibleSupplyPcbFromHeldPcb(
         bool gripperOpen, bool gripperClosed, bool fixerForward, StartCheckState expected)
@@ -4290,7 +4424,7 @@ public sealed class MachineLifecycleTests
                 }
             };
             await machine.StartAsync(stop.Token).WaitAsync(TimeSpan.FromSeconds(3));
-            Assert.Equal(expected == StartCheckState.Empty, admitted);
+            Assert.Equal(expected is StartCheckState.Empty or StartCheckState.HandoffReady, admitted);
             Assert.Equal(expected, machine.StartChecks[StartArea.Supply]);
             Assert.False(state.IsError, state.AlarmDetail);
         }
@@ -4388,7 +4522,7 @@ public sealed class MachineLifecycleTests
             await machine.HomeAsync(CancellationToken.None);
             await WaitUntilAsync(() => machine.IsStartAllowed);
             io.SetInputs((InputIo.PcbSupplyPcbDetected, true), (InputIo.PcbPlacementVacuumDetected, true),
-                (InputIo.PcbSupplyGripperClosed, true), (InputIo.PcbSupplyGripperOpen, false),
+                (InputIo.PcbSupplyGripperClosed, false), (InputIo.PcbSupplyGripperOpen, false),
                 (InputIo.ShootingHeadVacuumDetected, true), (InputIo.PcbPlacementHeatSink1Present, true),
                 (InputIo.BoltFasteningHeatSink1Present, true));
             fastening.Complete(fastening.CurrentJob);
@@ -4408,8 +4542,8 @@ public sealed class MachineLifecycleTests
             Assert.Equal(0, writes);
             Assert.False(state.AutomaticRunning);
             Assert.Equal(new StartBlockNotice[] {
-                new(UiText.Get("Supply: support the PCB and release the fixer and gripper"), StartArea.Supply),
-                new(UiText.Get("Placement: support the PCB and release vacuum"), StartArea.Placement),
+                new(UiText.Get("Supply: check the gripper open and closed sensors. Exactly one must be ON."), StartArea.Supply),
+                new(UiText.Get("Placement: vacuum is ON but the PCB is not detected. Check the grip."), StartArea.Placement),
                 new(UiText.Get("S1: record placed PCBs or rework all if none are placed"), StartArea.Station1),
             }, review.StartBlockMessages);
             Assert.Equal(new[] { StartBlockReason.MotionFault, StartBlockReason.ServoOff, StartBlockReason.HomeRequired },
@@ -4697,6 +4831,14 @@ public sealed class MachineLifecycleTests
             io.SetInput(InputIo.PcbPlacementHeatSink2Present, true);
             await placement.Station.SeatAsync(CancellationToken.None);
             var job = placement.Station.CurrentJob;
+            if (manual)
+            {
+                // Stopped after releasing vacuum, with the press still down over the placed PCB.
+                await placement.MoveAxisAsync(MotionAxis.Z, settings.PcbPlacementHandler.HandoffPosition.Z + 5);
+                await placement.SetLiftDownAsync(true);
+                io.SetOutput(OutputIo.PcbPlacementIpmDown, true);
+                io.SetInput(InputIo.PcbPlacementPcbDetected, true);
+            }
             if (!manual)
                 foreach (var heatSink in completed)
                     placement.Station.GetAssembly(heatSink).IsPlacementCompleted = true;
@@ -4726,6 +4868,21 @@ public sealed class MachineLifecycleTests
             Assert.False(state.AutomaticRunning);
             Assert.False(placement.IsRunning);
 
+            if (manual)
+            {
+                Assert.True(io.GetOutput(OutputIo.PcbPlacementIpmDown));
+                Assert.Equal(StationCylinderState.Down, placement.Lift);
+                io.OutputChanged += (output, on) =>
+                {
+                    if (output == OutputIo.PcbPlacementHandlerDown && !on)
+                        Assert.False(io.GetOutput(OutputIo.PcbPlacementIpmDown));
+                };
+                placement.Motion.Feedback.MovingChanged += moving =>
+                {
+                    if (moving)
+                        Assert.Equal(StationCylinderState.Up, placement.Lift);
+                };
+            }
             HeatSinkSlot? selected = null;
             placement.StepChanged += () =>
             {
@@ -4743,6 +4900,9 @@ public sealed class MachineLifecycleTests
             Assert.Equal(remaining.Length == 0 ? (HeatSinkSlot?)null : remaining[0], selected);
             Assert.False(state.IsError, state.AlarmDetail);
             Assert.Same(job, placement.Station.CurrentJob);
+            Assert.False(io.GetOutput(OutputIo.PcbPlacementIpmDown));
+            Assert.Equal(StationCylinderState.Up, placement.Lift);
+            Assert.Equal(settings.PcbPlacementHandler.HandoffPosition.Z, placement.Motion.Feedback.Position.Z);
             Assert.Equal(completed.Order(), placement.Station.Assemblies.Select(assembly => assembly.HeatSink).Order());
             Assert.All(assemblies, assembly => Assert.Same(assembly, placement.Station.GetAssembly(assembly.HeatSink)));
             Assert.All(placement.Station.Assemblies, assembly => Assert.True(assembly.IsPlacementCompleted));
@@ -5493,6 +5653,213 @@ public sealed class MachineLifecycleTests
         }
     }
 
+    [Theory]
+    [InlineData(false, null)]
+    [InlineData(true, null)]
+    [InlineData(true, InputIo.PcbPlacementIpmSupportEngaged)]
+    [InlineData(true, InputIo.PcbPlacementVacuumDetected)]
+    [InlineData(true, InputIo.PcbPlacementHeatSink1Present)]
+    public async Task StartPlacesHeldPcbWithoutAnotherReceipt(bool shared, InputIo? lostBeforeOpening)
+    {
+        var settings = FlowSettings();
+        settings.Units = EnableOnly(MachineUnit.PcbPlacement);
+        settings.Units.PcbSupply = true;
+        settings.PcbPlacementHandler.IpmDelaySeconds = 0;
+        await using var services = CreateServices(settings);
+        var machine = services.GetRequiredService<MachineController>();
+        var review = services.GetRequiredService<OperationViewModel>();
+        var placement = review.Placement;
+        var station = placement.Station;
+        var supply = review.Supply;
+        var io = services.GetRequiredService<VirtualIoService>();
+        PrepareCarrierTeaching(settings, review.Recipes.Current);
+        var recipe = review.Recipes.Current.PcbPlacement;
+        recipe.HeatSink1PcbPlacementPosition = new() { X = 5, Y = 20, Z = 15 };
+        recipe.HeatSink2PcbPlacementPosition = new() { X = 15, Y = 25, Z = 15 };
+        await machine.InitializeAsync();
+        try
+        {
+            await machine.HomeAsync(default);
+            io.SetInputs((InputIo.PcbPlacementHeatSink1Present, true), (InputIo.PcbPlacementHeatSink2Present, true));
+            await station.SeatAsync(default);
+            var job = station.CurrentJob;
+            if (!shared)
+                station.GetAssembly(HeatSinkSlot.HeatSink1).IsPlacementCompleted = true;
+            var target = shared ? HeatSinkSlot.HeatSink1 : HeatSinkSlot.HeatSink2;
+            var position = shared ? recipe.HeatSink1PcbPlacementPosition : recipe.HeatSink2PcbPlacementPosition;
+            await supply.MoveToRotationPositionAsync();
+            await ((IIoService)io).SetOutputAndWaitAsync(OutputIo.PcbSupplyRotate, false);
+            await ((IIoService)io).SetOutputAndWaitAsync(OutputIo.PcbSupplyGripperClosed, shared);
+            io.SetOutput(OutputIo.PcbSupplyIpmFixerForward, shared);
+            if (shared)
+                io.SetInput(InputIo.PcbSupplyPcbDetected, true);
+            var receive = settings.PcbPlacementHandler.HandoffPosition;
+            await placement.MoveAxisAsync(MotionAxis.X, receive.X);
+            await placement.MoveAxisAsync(MotionAxis.Y, shared ? receive.Y : position.Y);
+            await placement.MoveAxisAsync(MotionAxis.Z, shared ? settings.PcbPlacementHandler.ReceiveZ!.Value : receive.Z);
+            io.SetInput(InputIo.PcbPlacementPcbDetected, true);
+            await placement.SetVacuumAsync(true);
+            await WaitUntilAsync(() => machine.IsStartAllowed);
+            if (shared)
+            {
+                Assert.False(placement.IsIpmSupportEngaged);
+                Assert.True(review.IsStartReviewAllowed);
+                if (lostBeforeOpening is not null)
+                    await placement.SetIpmSupportAsync(true);
+                var motion = (VirtualMotionService)supply.Motion.Feedback;
+                motion.SetAxisPosition(MotionAxis.X, settings.PcbSupply.HandoffPosition.X - 5, true);
+                Assert.False(review.IsStartReviewAllowed);
+                await machine.StartAsync().WaitAsync(TimeSpan.FromSeconds(2));
+                Assert.True(io.GetOutput(OutputIo.PcbSupplyGripperClosed));
+                Assert.True(io.GetOutput(OutputIo.PcbSupplyIpmFixerForward));
+                motion.SetAxisPosition(MotionAxis.X, settings.PcbSupply.HandoffPosition.X, true);
+                io.SetInput(InputIo.PcbSupplyPcbDetected, true);
+            }
+            await review.CheckStartCommand.ExecuteAsync(null);
+            Assert.Equal(StartCheckState.PlacementReady, machine.StartChecks[StartArea.Station1]);
+            Assert.True(review.IsStartReviewAllowed, string.Join(", ", review.StartBlockMessages.Select(item => item.Text)));
+            Assert.Empty(review.StartBlockMessages);
+            if (lostBeforeOpening is { } input)
+            {
+                io.OutputChanged += (output, on) =>
+                {
+                    if (output == OutputIo.PcbSupplyIpmFixerForward && !on)
+                        io.SetInput(input, false);
+                };
+                await review.ConfirmStartCommand.ExecuteAsync(null).WaitAsync(TimeSpan.FromSeconds(3));
+                Assert.False(io.GetInput(input));
+                Assert.True(io.GetOutput(OutputIo.PcbSupplyGripperClosed));
+                Assert.True(io.GetOutput(OutputIo.PcbPlacementVacuumEjector));
+                Assert.Empty(station.Assemblies);
+                Assert.False(review.State.AutomaticRunning);
+                return;
+            }
+            var receivedAgain = false;
+            var movedBeforeRelease = false;
+            var supplyLeftEarly = false;
+            var releasedAtTarget = false;
+            placement.Motion.Feedback.MovingChanged += moving =>
+                movedBeforeRelease |= moving && (!supply.PcbReleased || io.GetOutput(OutputIo.PcbSupplyIpmFixerForward));
+            io.OutputChanged += (output, on) =>
+            {
+                if (shared && !on && output is OutputIo.PcbSupplyIpmFixerForward or OutputIo.PcbSupplyGripperClosed)
+                    Assert.True(placement.IsIpmSupportEngaged);
+                if (output == OutputIo.PcbSupplyRotate && on)
+                    supplyLeftEarly |= placement.Motion.Feedback.Position.Y != position.Y;
+                if (output == OutputIo.PcbPlacementVacuumEjector)
+                {
+                    receivedAgain |= on;
+                    releasedAtTarget |= !on && IsAt(placement.Motion.Feedback, position);
+                }
+            };
+            placement.StepChanged += () =>
+            {
+                if (placement.Step is PcbPlacementState.Retracting && station.Assemblies.Any(
+                    assembly => assembly.HeatSink == target && assembly.IsPlacementCompleted))
+                    machine.Stop();
+            };
+            await review.ConfirmStartCommand.ExecuteAsync(null).WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.False(review.State.IsError, review.State.AlarmDetail);
+            Assert.False(receivedAgain);
+            Assert.False(movedBeforeRelease);
+            Assert.False(supplyLeftEarly);
+            Assert.True(releasedAtTarget);
+            Assert.Same(job, station.CurrentJob);
+            Assert.True(station.GetAssembly(target).IsPlacementCompleted);
+            if (!shared)
+                Assert.True(station.GetAssembly(HeatSinkSlot.HeatSink1).IsPlacementCompleted);
+        }
+        finally
+        {
+            machine.Stop();
+            await machine.ShutdownAsync();
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task RestartPlacesFirstPcbBeforeMovingTheNextHeldPcb(bool nextPcbDetected)
+    {
+        var settings = FlowSettings();
+        settings.Units = EnableOnly(MachineUnit.PcbPlacement);
+        settings.Units.PcbSupply = true;
+        await using var services = CreateServices(settings);
+        var machine = services.GetRequiredService<MachineController>();
+        var review = services.GetRequiredService<OperationViewModel>();
+        var io = services.GetRequiredService<VirtualIoService>();
+        var supply = review.Supply;
+        var placement = review.Placement;
+        PrepareCarrierTeaching(settings, review.Recipes.Current);
+        var first = review.Recipes.Current.PcbPlacement.HeatSink1PcbPlacementPosition;
+        first.X = 5;
+        first.Y = 20;
+        first.Z = 15;
+        await machine.InitializeAsync();
+        try
+        {
+            await machine.HomeAsync(default);
+            io.SetInputs((InputIo.PcbPlacementHeatSink1Present, true), (InputIo.PcbPlacementHeatSink2Present, true));
+            await placement.Station.SeatAsync(default);
+            await ((IIoService)io).SetOutputAndWaitAsync(OutputIo.PcbSupplyRotate, true);
+            io.SetOutput(OutputIo.PcbSupplyIpmFixerForward, true);
+            io.SetInput(InputIo.PcbSupplyPcbDetected, nextPcbDetected);
+            await ((IIoService)io).SetOutputAndWaitAsync(OutputIo.PcbSupplyGripperClosed, true);
+            io.SetInput(InputIo.PcbPlacementPcbDetected, true);
+            await placement.SetVacuumAsync(true);
+            await placement.MoveAxisAsync(MotionAxis.Y, first.Y - 1);
+            await WaitUntilAsync(() => machine.IsStartAllowed);
+            Assert.False(review.IsStartReviewAllowed);
+            await placement.MoveAxisAsync(MotionAxis.Y, first.Y);
+            await WaitUntilAsync(() => machine.IsStartAllowed);
+            Assert.Equal(nextPcbDetected, supply.PcbSecured);
+            await review.CheckStartCommand.ExecuteAsync(null);
+            Assert.True(review.IsStartReviewAllowed, string.Join(", ", review.StartBlockMessages.Select(item => item.Text)));
+
+            var releasedFirst = false;
+            var movedEarly = false;
+            var opened = false;
+            supply.Motion.Feedback.MovingChanged += moving =>
+                movedEarly |= moving && !placement.Station.Assemblies.Any(item => item.IsPlacementCompleted);
+            io.OutputChanged += (output, on) =>
+            {
+                if (output == OutputIo.PcbPlacementVacuumEjector && !on)
+                    releasedFirst = IsAt(placement.Motion.Feedback, first);
+                if (!on && output is OutputIo.PcbSupplyGripperClosed or OutputIo.PcbSupplyIpmFixerForward)
+                    opened = true;
+            };
+            supply.StepChanged += () =>
+            {
+                if (nextPcbDetected && supply.Step is PcbSupplyState.HandingOff)
+                    machine.Stop();
+            };
+            if (!nextPcbDetected)
+            {
+                placement.StepChanged += () =>
+                {
+                    if (placement.Step is PcbPlacementState.Retracting)
+                        machine.Stop();
+                };
+            }
+            await review.ConfirmStartCommand.ExecuteAsync(null).WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.False(review.State.IsError, review.State.AlarmDetail);
+            Assert.True(releasedFirst);
+            Assert.True(Assert.Single(placement.Station.Assemblies).IsPlacementCompleted);
+            Assert.Equal(!nextPcbDetected, opened);
+            Assert.Equal(nextPcbDetected, io.GetOutput(OutputIo.PcbSupplyGripperClosed));
+            if (nextPcbDetected)
+            {
+                Assert.False(movedEarly);
+                Assert.True(IsAt(supply.Motion.Feedback, settings.PcbSupply.HandoffPosition));
+            }
+        }
+        finally
+        {
+            machine.Stop();
+            await machine.ShutdownAsync();
+        }
+    }
+
     [Fact]
     public async Task StartChecksHeldMaterialsFromCurrentSensorsWithoutReset()
     {
@@ -5515,8 +5882,9 @@ public sealed class MachineLifecycleTests
             await machine.HomeAsync(CancellationToken.None);
             await WaitUntilAsync(() => machine.IsStartAllowed);
             // Completed carriers, NG shuttle/conveyor loads and feeder stock may remain.
+            // With a detected PCB, an indeterminate gripper still blocks START.
             io.SetInputs(
-                (InputIo.PcbSupplyGripperClosed, true),
+                (InputIo.PcbSupplyGripperClosed, false),
                 (InputIo.PcbSupplyGripperOpen, false),
                 (InputIo.PcbPlacementHeatSink1Present, true),
                 (InputIo.BoltFasteningHeatSink1Present, true),
@@ -5544,6 +5912,12 @@ public sealed class MachineLifecycleTests
                 writes++;
             }
             io.OutputChanged += CountWrite;
+            io.SetInputs((InputIo.PcbPlacementIpmSupportEngaged, true), (InputIo.PcbPlacementIpmSupportRetracted, false));
+            Assert.False(review.IsStartReviewAllowed);
+            Assert.Contains(new StartBlockNotice(UiText.Get("Check the PCB on the Placement IPM support before starting a new handoff."),
+                StartArea.Placement), review.StartBlockMessages);
+            io.SetInputs((InputIo.PcbPlacementIpmSupportEngaged, false), (InputIo.PcbPlacementIpmSupportRetracted, true));
+            Assert.True(review.IsStartReviewAllowed);
             foreach (var input in new[]
             {
                 InputIo.PcbSupplyPcbDetected,
@@ -7803,20 +8177,19 @@ public sealed class MachineLifecycleTests
         await using var services = CreateServices(settings);
         var machine = services.GetRequiredService<MachineController>();
         var io = services.GetRequiredService<VirtualIoService>();
-        var move = services.GetRequiredService<InspectionStation>();
-        var gantry = services.GetRequiredService<InspectionStation>();
         var pickup = services.GetRequiredService<InspectionStation>();
         await machine.InitializeAsync();
         await machine.HomeAsync(CancellationToken.None);
         io.SetInput(InputIo.InspectionHeatSink1Present, true);
-        await services.GetRequiredService<InspectionStation>().Station.SeatAsync(CancellationToken.None);
+        pickup.Station.Complete();
+        await pickup.SeatStationAsync(CancellationToken.None);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(4));
-        await move.ExecuteTransferAsync(InspectionStationState.PickingCarrier, timeout.Token);
+        await pickup.ExecuteTransferAsync(InspectionStationState.PickingCarrier, timeout.Token);
         var lost = false;
         var lowered = false;
-        gantry.Motion.Feedback.PositionChanged += (x, y, z) =>
+        pickup.Motion.Feedback.PositionChanged += (x, y, z) =>
         {
-            if (!lost && gantry.Motion.Feedback.IsMoving && x > 30)
+            if (!lost && pickup.Motion.Feedback.IsMoving && x > 30)
             {
                 lost = true;
                 io.SetInputs((InputIo.NgCarrierGripperClosed, false), (InputIo.NgCarrierGripperOpen, opens));
@@ -7825,16 +8198,16 @@ public sealed class MachineLifecycleTests
         io.OutputChanged += (output, on) => lowered |= output == OutputIo.NgCarrierPickupDown && on;
         try
         {
-            await Assert.ThrowsAsync<InvalidOperationException>(() => move.ExecuteTransferAsync(InspectionStationState.PlacingCarrier, timeout.Token));
+            await Assert.ThrowsAsync<InvalidOperationException>(() => pickup.ExecuteTransferAsync(InspectionStationState.PlacingCarrier, timeout.Token));
             Assert.True(lost);
             Assert.False(lowered);
-            Assert.False(gantry.Motion.Feedback.IsMoving);
+            Assert.False(pickup.Motion.Feedback.IsMoving);
             Assert.True(pickup.IsTransferPending);
             var restarted = false;
             io.OutputChanged += (output, on) => restarted |= output is OutputIo.NgCarrierGripperClose
                 or OutputIo.NgCarrierPickupDown;
-            gantry.Motion.Feedback.MovingChanged += moving => restarted |= moving;
-            await Assert.ThrowsAsync<InvalidOperationException>(() => move.ExecuteTransferAsync(InspectionStationState.PlacingCarrier, timeout.Token));
+            pickup.Motion.Feedback.MovingChanged += moving => restarted |= moving;
+            await Assert.ThrowsAsync<InvalidOperationException>(() => pickup.ExecuteTransferAsync(InspectionStationState.PlacingCarrier, timeout.Token));
             Assert.False(restarted);
         }
         finally
@@ -8044,17 +8417,18 @@ public sealed class MachineLifecycleTests
     {
         await using var services = CreateDisplayServices(out var feedback);
         var machine = services.GetRequiredService<MachineController>();
-        var move = services.GetRequiredService<InspectionStation>();
         var settings = services.GetRequiredService<NgCarrierTransferSettings>();
         var gantry = services.GetRequiredService<InspectionStation>();
         var io = services.GetRequiredService<VirtualIoService>();
         await machine.InitializeAsync();
         await machine.HomeAsync(CancellationToken.None);
         await gantry.MoveToAsync(new() { X = 50, Y = 60 }, 10_000);
+        VirtualTestSupport.SetCarrier(io, InputIo.InspectionHeatSink1Present, true);
+        gantry.Station.Complete();
 
+        settings.WaitingPosition = new() { X = 145, Y = 80 };
         settings.CarrierPickupPosition = null;
-        await Assert.ThrowsAsync<InvalidOperationException>(
-            () => move.ExecuteTransferAsync(InspectionStationState.PickingCarrier, CancellationToken.None)!);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => gantry.SeatStationAsync(CancellationToken.None));
         Assert.Empty(feedback.AxisMoves);
         Assert.Equal((50, 60, 0), gantry.Motion.Feedback.Position);
 
@@ -8070,8 +8444,7 @@ public sealed class MachineLifecycleTests
                 cancellation.Cancel();
         }
         gantry.Motion.Feedback.PositionChanged += StopDuringPickupMove;
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(
-            () => move.ExecuteTransferAsync(InspectionStationState.PickingCarrier, cancellation.Token)!);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => gantry.SeatStationAsync(cancellation.Token));
         gantry.Motion.Feedback.PositionChanged -= StopDuringPickupMove;
         Assert.Empty(feedback.AxisMoves);
         var stopped = gantry.Motion.Feedback.Position;
@@ -8081,18 +8454,20 @@ public sealed class MachineLifecycleTests
         Assert.False(io.GetInput(InputIo.NgCarrierDetected));
 
         feedback.AxisMoves.Clear();
-        Assert.False(await move.ExecuteTransferAsync(InspectionStationState.PickingCarrier, CancellationToken.None));
+        Assert.True(gantry.IsBackupLowered);
+        await gantry.SeatStationAsync(CancellationToken.None);
         Assert.Empty(feedback.AxisMoves);
         Assert.True(VirtualTestSupport.IsAt(gantry.Motion.Feedback, pickupPosition));
         Assert.True(io.GetInput(InputIo.NgCarrierPickupUp));
         Assert.Equal(settings.CarrierPickupPosition!.X, gantry.Motion.Feedback.Position.X);
 
-        VirtualTestSupport.SetCarrier(io, InputIo.InspectionHeatSink1Present, true);
-        await services.GetRequiredService<InspectionStation>().Station.SeatAsync(CancellationToken.None);
+        Assert.Equal(StationCylinderState.Up, gantry.Station.BackupPlate);
         await ((IIoService)io).SetOutputAndWaitAsync(OutputIo.NgShuttleDown, false);
-        Assert.False(move.IsTransferPending);
-        await move.ExecuteTransferAsync(InspectionStationState.PickingCarrier, CancellationToken.None)!;
-        Assert.Equal(InspectionStationState.PlacingCarrier, move.NextStep);
+        Assert.False(gantry.IsTransferPending);
+        Assert.Equal(InspectionStationState.PickingCarrier, gantry.NextStep);
+        await gantry.ExecuteTransferAsync(InspectionStationState.PickingCarrier, CancellationToken.None);
+        Assert.Equal(InspectionStationState.PlacingCarrier, gantry.NextStep);
+        Assert.True(gantry.IsHorizontalMoveAllowed);
         Assert.True(io.GetInput(InputIo.NgCarrierPickupUp));
         Assert.True(io.GetInput(InputIo.NgCarrierDetected));
         Assert.Equal(5, gantry.Motion.Feedback.Position.X);
@@ -8102,13 +8477,15 @@ public sealed class MachineLifecycleTests
         var axesMovedTogether = false;
         void ObserveShuttleMove(double x, double y, double z)
         {
+            Assert.True(gantry.IsHorizontalMoveAllowed);
+            Assert.Equal(NgTransferGripperState.Closed, gantry.Gripper);
             axesMovedTogether |= x > pickupPosition.X && x < settings.ShuttlePlacePosition.X
                 && y > pickupPosition.Y && y < settings.ShuttlePlacePosition.Y;
         }
         gantry.Motion.Feedback.PositionChanged += ObserveShuttleMove;
         try
         {
-            await move.ExecuteTransferAsync(InspectionStationState.PlacingCarrier, CancellationToken.None)!;
+            await gantry.ExecuteTransferAsync(InspectionStationState.PlacingCarrier, CancellationToken.None);
         }
         finally
         {
@@ -8135,7 +8512,8 @@ public sealed class MachineLifecycleTests
         await machine.InitializeAsync();
         await machine.HomeAsync(CancellationToken.None);
         io.SetInput(InputIo.InspectionHeatSink1Present, true);
-        await transfer.Station.SeatAsync(CancellationToken.None);
+        transfer.Station.Complete();
+        await transfer.SeatStationAsync(CancellationToken.None);
         await ((IIoService)io).SetOutputAndWaitAsync(OutputIo.NgShuttleDown, false);
         using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(5));
         await transfer.ExecuteTransferAsync(InspectionStationState.PickingCarrier, stop.Token);
@@ -8164,7 +8542,7 @@ public sealed class MachineLifecycleTests
         };
         try
         {
-            var placing = transfer.ExecuteTransferAsync( InspectionStationState.PlacingCarrier, stop.Token);
+            var placing = transfer.ExecuteTransferAsync(InspectionStationState.PlacingCarrier, stop.Token);
             if (loseSupport)
             {
                 await Assert.ThrowsAsync<InvalidOperationException>(() => placing);
@@ -8210,7 +8588,7 @@ public sealed class MachineLifecycleTests
             return Task.FromResult((ushort)100);
         }
 
-        public Task CheckReadyAsync(CancellationToken cancellationToken = default)
+        public Task CheckReadyAsync(CancellationToken cancellationToken = default, bool waitForStop = false)
         {
             return Task.CompletedTask;
         }
@@ -8276,7 +8654,7 @@ public sealed class MachineLifecycleTests
             return Task.FromResult((ushort)100);
         }
 
-        public Task CheckReadyAsync(CancellationToken cancellationToken = default)
+        public Task CheckReadyAsync(CancellationToken cancellationToken = default, bool waitForStop = false)
         {
             ReadinessChecks++;
             if (!WaitForReadiness)

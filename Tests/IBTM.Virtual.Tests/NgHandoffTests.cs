@@ -43,6 +43,7 @@ public sealed class NgHandoffTests
         using var motion = system.Motion;
         var inspection = system.Inspection;
         system.Io.SetInput(InputIo.InspectionHeatSink1Present, false);
+        await inspection.Station.SetBackupPlateUpAsync(false, CancellationToken.None);
         var returns = 0;
         inspection.Trace += message =>
         {
@@ -87,9 +88,14 @@ public sealed class NgHandoffTests
     [InlineData(true)]
     public async Task RearDischargeWaitsForCompletedReturnMove(bool cancelReturn)
     {
-        var system = await CreateAsync();
+        var system = await CreateAsync(new UnitSettings { MainConveyor = true });
         using var motion = system.Motion;
         var transfer = system.Inspection;
+        var assembly = transfer.Station.GetAssembly(HeatSinkSlot.HeatSink1);
+        assembly.PcbBarcode = "PCB-OK";
+        assembly.CompleteInspection();
+        transfer.Station.Complete(transfer.Station.CurrentJob);
+        await transfer.Station.SetBackupPlateUpAsync(false, CancellationToken.None);
         await motion.AdjustAxisAsync(MotionAxis.X, 0.04, 1_000);
         Assert.False(transfer.IsRearDischargeReady);
         using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(2));
@@ -138,11 +144,12 @@ public sealed class NgHandoffTests
     }
 
     [Fact]
-    public async Task PickupRaisesBeforeMovingToItsTargetAndGripping()
+    public async Task PickupStaysAtTargetWhileBackupIsRaised()
     {
         var system = await CreateAsync();
         using var motion = system.Motion;
         var transfer = system.Inspection;
+        await transfer.Station.PrepareToReceiveAsync(CancellationToken.None);
         await motion.AdjustAxisAsync(MotionAxis.X, 0.04, 1_000);
 
         await transfer.MoveToCarrierAsync(NgTransferDestination.Station, CancellationToken.None);
@@ -152,7 +159,11 @@ public sealed class NgHandoffTests
         await Assert.ThrowsAsync<MotionInterlockException>(() =>
             transfer.MoveToCarrierAsync(NgTransferDestination.Station, CancellationToken.None));
 
-        // A new pickup starts by raising, then moving to its source.
+        await transfer.SetLiftUpAsync(true);
+        await transfer.Station.SeatAsync(CancellationToken.None);
+        await Assert.ThrowsAsync<MotionInterlockException>(() =>
+            transfer.MoveToCarrierAsync(NgTransferDestination.Station, CancellationToken.None));
+        motion.MovingChanged += moving => Assert.False(moving);
         await transfer.ExecuteTransferAsync(InspectionStationState.PickingCarrier, CancellationToken.None);
         Assert.True(transfer.IsTransferPending);
         Assert.True(transfer.IsRaised);

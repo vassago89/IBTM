@@ -33,8 +33,8 @@ Only `Record Position` changes `PCB Handoff`. Its Z is independent of Travel Z.
 PCB 1 XY + Travel Z, rotated
   -> wait for upstream Board Available
   -> selected PCB pickup Z
+  -> advance IPM fixer
   -> close supply gripper and confirm
-  -> advance IPM fixer and confirm
   -> Travel Z
   -> PCB detection
   -> handoff X/Y together
@@ -52,7 +52,7 @@ PCB 1 XY + Travel Z, rotated
 PCB 2 follows the same pickup and handoff sequence, without another upstream
 handshake. After PCB 2, the next pickup X/Y is PCB 1 of the next carrier.
 Every slot is gripped and lifted before checking PCB presence at Travel Z.
-Gripper, fixer and rotation feedback remain required during the lift; PCB detection
+Gripper and rotation feedback remain required during the lift. PCB detection
 is required only after it. If no PCB is detected at Travel Z, retract the fixer,
 open the gripper and advance to the next slot without rotating.
 The second empty check completes the same handshake.
@@ -76,12 +76,12 @@ uses the shared manual-output safety conditions without this coordinate restrict
 ## Direct handoff and live feedback
 
 Each unit owns its sequence enum and advances its process stage after the commanded operation completes.
-Coordinates never select a process stage or pickup slot.
-Program startup and manual motion do not reconstruct progress from matching teaching coordinates.
-Sensor feedback still validates each operation and handoff.
+START uses grip and rotation feedback to decide whether to resume a handoff.
+The current XYZ determines whether the handoff move is still needed.
+Pickup slot selection always starts at PCB 1.
 Handoff readiness uses the completed sequence stage and current axis, rotation and grip feedback.
 It does not store or continuously compare a handoff coordinate snapshot. Axis faults make it unavailable;
-restoring feedback does not require repeating the stage. START sends a retained PCB through the normal forward move before publishing handoff readiness again.
+restoring feedback does not require repeating the stage.
 Only `Handoff` and `Changed` cross the boundary through Core's
 `IPcbSupplyHandoff` / `IPcbPlacementHandoff`. These interfaces expose no handler,
 motion commands, or internal sequence stages, and do not store duplicate state.
@@ -117,15 +117,15 @@ Supply waits for Placement's `Clear` after that Y move before its XY return.
 `HandingOff` owns both the wait for Placement holding and the fixer/gripper release;
 there is no separate release state.
 
-Handoff requires the completed give-position command, settled axes and current rotation/grip feedback.
+Handoff requires settled axes, the handoff position and current rotation/grip feedback.
 Moving axes manually to matching coordinates does not complete the handoff process stage.
 Only confirmed recipient holding permits Supply release. Shared-area overlap,
 entry/exit checks and collision boundaries are not used.
 
 Rotation and gripper positions come from current paired inputs. Both endpoint
 inputs ON or both OFF mean Between. PCB detection alone does not prove holding:
-`Secured` also requires closed-gripper and IPM-fixer feedback. Output commands
-never substitute for endpoint confirmation.
+`Secured` also requires the gripper closed input ON and open input OFF.
+The IPM fixer has an output only.
 
 Handoff rejects Rotated or Between feedback and stops with an interlock error.
 Release rechecks Unrotated feedback before opening the gripper. Withdrawal waits
@@ -158,14 +158,20 @@ control remains available. TEST OFF followed by ON starts the next carrier.
 
 ## Restart and verification
 
-After STOP, remove the PCB from Supply before START, except for a normal-mode PCB
-already secured at the completed forward handoff. START checks ready axes,
-Unrotated feedback, gripper and IPM fixation, then reuses `MovingToHandoff`:
-Travel Z -> handoff XY -> handoff Z -> rotation confirmation. Handoff stays
-unavailable throughout this move. After arrival, Supply holds the PCB until
-Placement confirms holding. No coordinate comparison is used to admit this restart.
-The next pickup scan always starts at PCB 1, including after this handoff; the
-previous slot is not resumed. Partial release and interrupted travel still require PCB removal. A confirmed open gripper is not considered to hold
+START can resume forward travel with a secured PCB, settled ready axes and
+either confirmed rotation endpoint. Supply keeps the grip and fixer unchanged.
+Away from handoff XYZ it follows Travel Z -> handoff XY -> handoff Z.
+At handoff XYZ (within 0.05 mm on each axis) it skips the axis moves.
+If still Rotated, it returns to Unrotated there. Placement sees `Holding`
+only after this step. Supply releases the PCB only after Placement confirms receipt.
+If both units are holding the PCB at START, release requires the current Supply
+handoff XYZ and Unrotated feedback plus the Placement receive XYZ, grip, raised
+handler and engaged support. Placement can engage the support as part of START.
+Supply remains still until Placement leaves at standby Z and target Y.
+If Placement has already reached the target Y away from handoff and Supply
+holds the next PCB, keep it secured until the first placement completes.
+See [Placement restart](../IBTM.PcbPlacement/DESIGN.md#restart-with-a-held-pcb).
+The next pickup scan starts at PCB 1. A confirmed open gripper is not considered to hold
 a PCB merely because the PCB detector or IPM fixer input is ON. On a new run,
 the empty handler retracts its fixer and opens its gripper, awaiting feedback before
 empty travel. Unknown gripper feedback still blocks a detected PCB at START.

@@ -20,4 +20,6 @@ public enum HomeBlockReason
     DoorOpen,
     [Description("Unit disabled in Settings")]
     UnitDisabled,
+    [Description("Lower the S3 backup before XY movement")]
+    InspectionBackupNotLowered,
 }

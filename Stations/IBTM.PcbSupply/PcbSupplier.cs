@@ -185,13 +185,12 @@ public sealed class PcbSupplier : AutoUnit, IPcbSupplyHandoff
     }
 
     public bool IsHandoffRestartAllowed => _units.PcbSupply && Io.IsReady
-        && PcbSecured && Rotation == PcbSupplyRotationState.Unrotated
-        // After an application restart, live position and grip can confirm an already waiting PCB.
-        && (Phase == PcbSupplyState.HandingOff
-            ? MotionServiceBase.IsReadyAndStopped(_motion)
-            : RotationBlockReason is null);
+        && PcbSecured && Rotation != PcbSupplyRotationState.Between
+        && MotionServiceBase.IsReadyAndStopped(_motion);
 
-    // START is fresh except for a secured PCB already waiting for Placement.
+    public bool IsHoldingAtHandoff => _units.PcbSupply && Io.IsReady && PcbSecured
+        && Rotation == PcbSupplyRotationState.Unrotated && RotationBlockReason is null;
+
     public PcbSupplyState Phase { get; private set; }
 
     private void EnterStep(PcbSupplyState step, string? target = null)
@@ -213,15 +212,10 @@ public sealed class PcbSupplier : AutoUnit, IPcbSupplyHandoff
         var continueHandoff = IsHandoffRestartAllowed;
         if (_units.PcbSupply && Pcb != PcbSupplyPcbState.None
             && Gripper != PcbSupplyCylinderState.Backward && !continueHandoff)
-            throw new InvalidOperationException(UiText.Get("Remove the Supply PCB before starting a new run."));
+            throw new InvalidOperationException(UiText.Get("Check the Supply gripper, rotation and stopped axes before resuming PCB handoff."));
         Exception? failure = null;
         _pickStep = PickStep.Pcb1;
-        // Keep waiting in place only when current feedback still confirms the handoff position.
-        // Manual movement while stopped requires the normal return before Placement may approach.
-        if (continueHandoff)
-            Phase = RotationBlockReason is null ? PcbSupplyState.HandingOff : PcbSupplyState.MovingToHandoff;
-        else
-            Phase = PcbSupplyState.MovingToPickup;
+        Phase = continueHandoff ? PcbSupplyState.MovingToHandoff : PcbSupplyState.MovingToPickup;
         try
         {
             BeginRun(_units.PcbSupply ? Phase : PcbSupplyState.Disabled);
@@ -377,7 +371,8 @@ public sealed class PcbSupplier : AutoUnit, IPcbSupplyHandoff
                         {
                             CheckHolding();
                             carrying.Token.ThrowIfCancellationRequested();
-                            await PrepareHandoffAsync(carrying.Token);
+                            await PrepareHandoffAsync(carrying.Token, continueHandoff);
+                            continueHandoff = false;
                         }
                         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
                         {
@@ -398,22 +393,7 @@ public sealed class PcbSupplier : AutoUnit, IPcbSupplyHandoff
                             await WaitForChangeAsync(cancellationToken);
                             continue;
                         }
-                        if (Io.GetOutput(OutputIo.PcbSupplyIpmFixerForward))
-                        {
-                            if (placement.Handoff != PcbPlacementHandoff.Holding)
-                                throw new InvalidOperationException(UiText.Get("Placement must detect and secure the PCB before supply releases its fixer."));
-                            cancellationToken.ThrowIfCancellationRequested();
-                            Io.SetOutput(OutputIo.PcbSupplyIpmFixerForward, false);
-                        }
-                        if (Gripper != PcbSupplyCylinderState.Backward)
-                        {
-                            if (!MotionServiceBase.IsReadyAndStopped(_motion)
-                                || Rotation != PcbSupplyRotationState.Unrotated)
-                                throw new MotionInterlockException(UiText.Get("Supply lost axis readiness or Unrotated feedback before opening its gripper."));
-                            if (placement.Handoff != PcbPlacementHandoff.Holding)
-                                throw new InvalidOperationException(UiText.Get("Placement lost PCB holding feedback before supply opened its gripper."));
-                            await Io.SetOutputAndWaitAsync(OutputIo.PcbSupplyGripperClosed, false, cancellationToken);
-                        }
+                        await ReleaseToPlacementAsync(() => placement.Handoff == PcbPlacementHandoff.Holding, cancellationToken);
                         EnterStep(PcbSupplyState.WaitingForPlacementClear);
                         break;
                     case PcbSupplyState.WaitingForCarrier or PcbSupplyState.WaitingForCarrierExit
@@ -449,6 +429,26 @@ public sealed class PcbSupplier : AutoUnit, IPcbSupplyHandoff
             ExceptionDispatchInfo.Throw(failure);
     }
 
+    public async Task ReleaseToPlacementAsync(Func<bool> placementHolding, CancellationToken cancellationToken)
+    {
+        if (Io.GetOutput(OutputIo.PcbSupplyIpmFixerForward))
+        {
+            if (!placementHolding())
+                throw new InvalidOperationException(UiText.Get("Placement must detect and secure the PCB before supply releases its fixer."));
+            cancellationToken.ThrowIfCancellationRequested();
+            Io.SetOutput(OutputIo.PcbSupplyIpmFixerForward, false);
+        }
+        if (Gripper != PcbSupplyCylinderState.Backward)
+        {
+            if (!MotionServiceBase.IsReadyAndStopped(_motion)
+                || Rotation != PcbSupplyRotationState.Unrotated)
+                throw new MotionInterlockException(UiText.Get("Supply lost axis readiness or Unrotated feedback before opening its gripper."));
+            if (!placementHolding())
+                throw new InvalidOperationException(UiText.Get("Placement lost PCB holding feedback before supply opened its gripper."));
+            await Io.SetOutputAndWaitAsync(OutputIo.PcbSupplyGripperClosed, false, cancellationToken);
+        }
+    }
+
     internal PcbSupplyState GetNextStep(IPcbPlacementHandoff placement)
     {
         if (!_units.PcbSupply)
@@ -466,12 +466,17 @@ public sealed class PcbSupplier : AutoUnit, IPcbSupplyHandoff
         }
     }
 
-    public async Task PrepareHandoffAsync(CancellationToken cancellationToken)
+    public async Task PrepareHandoffAsync(CancellationToken cancellationToken, bool resuming = false)
     {
         cancellationToken.ThrowIfCancellationRequested();
         EnterStep(PcbSupplyState.MovingToHandoff);
-        await MoveToRotationPositionAsync(cancellationToken);
-        if (Rotation != PcbSupplyRotationState.Unrotated)
+        // Only a restart at settled handoff XYZ can skip the travel move.
+        if (!resuming || RotationBlockReason is not null)
+            await MoveToRotationPositionAsync(cancellationToken);
+        var rotation = Rotation;
+        if (rotation == PcbSupplyRotationState.Between)
+            throw new MotionInterlockException(UiText.Get("Confirm Supply rotation feedback before moving to the handoff position."));
+        if (rotation == PcbSupplyRotationState.Rotated)
             await Io.SetOutputAndWaitAsync(OutputIo.PcbSupplyRotate, false, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
         EnterStep(PcbSupplyState.HandingOff);

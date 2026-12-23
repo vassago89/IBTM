@@ -160,10 +160,10 @@ public sealed class HeightInspectionTests
                 : x == 20.5 ? FiducialTests.CircleImage((100, 105, 14))
                 : FiducialTests.CircleImage((110, 105, 14));
         };
-        Assert.True(await station.HomeHorizontalAsync());
         io.SetInputs((InputIo.InspectionHeatSink1Present, true), (InputIo.InspectionHeatSink2Present, true),
             (InputIo.InspectionBackupPlateUp, false), (InputIo.InspectionBackupPlateDown, true),
             (InputIo.InspectionStopperDown, false), (InputIo.InspectionStopperUp, true));
+        Assert.True(await station.HomeHorizontalAsync());
         var photos = new List<Guid?>();
         foreach (var pcb in Enum.GetValues<HeatSinkSlot>())
         {
@@ -271,6 +271,7 @@ public sealed class HeightInspectionTests
             new NgCarrierConveyor(io, new(), units), new() { ProbeOffsetX = 2 }, new(), io, units,
             new VirtualCamera(() => motion.Position, () => []), new VirtualLightController(), new(),
             new(OpenMachineStore(), new()), controller, new() { PortName = "Virtual" });
+        io.SetInput(InputIo.InspectionBackupPlateDown, true);
         Assert.True(await station.HomeHorizontalAsync());
         await Assert.ThrowsAsync<TimeoutException>(() => station.MeasureHeightAtAsync(new() { X = 3, Y = 4 }, CancellationToken.None));
         Assert.False(controller.IsOpen);

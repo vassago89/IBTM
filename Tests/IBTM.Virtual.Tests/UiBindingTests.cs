@@ -800,7 +800,7 @@ public sealed class UiBindingTests
             Assert.False(((Button)review.FindName("CompleteWorkButton")).IsEnabled);
             Assert.False(((Button)review.FindName("ClearWorkButton")).IsEnabled);
             Assert.Equal(StartCheckState.MaterialRemaining, operation.StartMaterialState);
-            Assert.Equal(UiText.Get(StartCheckState.MaterialRemaining), ((TextBlock)review.FindName("SelectedMaterialState")).Text);
+            Assert.Equal(UiText.Get("Check placement conditions"), ((TextBlock)review.FindName("SelectedMaterialState")).Text);
             io.SetInput(InputIo.PcbPlacementVacuumDetected, false);
             Assert.Equal(StartCheckState.Empty, machine.StartChecks[StartArea.Placement]);
             await review.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ContextIdle);
@@ -833,6 +833,7 @@ public sealed class UiBindingTests
             // Exercise the final START through the same modal window and command bindings as production.
             var startSettings = MachineTestSupport.FlowSettings();
             startSettings.Units = MachineTestSupport.EnableOnly(MachineTestSupport.MachineUnit.MainConveyor);
+            startSettings.Units.PcbSupply = true;
             startSettings.Units.PcbPlacement = true;
             startSettings.Options.TimeoutMilliseconds = 300;
             await using var startServices = MachineTestSupport.CreateServices(startSettings);
@@ -933,8 +934,19 @@ public sealed class UiBindingTests
                 Assert.False(startState.AutomaticRunning);
                 Assert.Empty(Application.Current.Windows.OfType<StartConfirmationWindow>());
 
-                startIo.AutoResponseEnabled = true;
-                startIo.SetInputs((InputIo.PcbPlacementBackupPlateUp, false), (InputIo.PcbPlacementBackupPlateDown, true));
+                // A stop before handoff leaves the PCB held and the supply head rotated.
+                var supply = startOperation.Supply;
+                var handoff = startSettings.PcbSupply.HandoffPosition;
+                var supplyMotion = (VirtualMotionService)supply.Motion.Feedback;
+                supplyMotion.SetAxisPosition(MotionAxis.X, handoff.X - 10, homed: true);
+                supplyMotion.SetAxisPosition(MotionAxis.Z, startSettings.PcbSupply.TravelZ + 5, homed: true);
+                startIo.SetOutput(OutputIo.PcbSupplyRotate, true);
+                startIo.SetOutput(OutputIo.PcbSupplyGripperClosed, true);
+                startIo.SetOutput(OutputIo.PcbSupplyIpmFixerForward, true);
+                startIo.SetInputs((InputIo.PcbPlacementBackupPlateUp, false), (InputIo.PcbPlacementBackupPlateDown, true),
+                    (InputIo.PcbSupplyPcbDetected, true),
+                    (InputIo.PcbSupplyGripperClosed, true), (InputIo.PcbSupplyGripperOpen, false),
+                    (InputIo.PcbSupplyRotated, true), (InputIo.PcbSupplyUnrotated, false));
                 starting = startOperation.StartCommand.ExecuteAsync(null);
                 Assert.True(await VirtualTestSupport.WaitUntilAsync(
                     () => startOperation.IsStartReviewAllowed && !startOperation.CheckStartCommand.IsRunning
@@ -942,9 +954,31 @@ public sealed class UiBindingTests
                     TimeSpan.FromSeconds(2)));
                 startWindow = Application.Current.Windows.OfType<StartConfirmationWindow>().Single();
                 confirm = (Button)startWindow.FindName("ConfirmButton");
+                Assert.Equal(StartCheckState.HandoffReady, startMachine.StartChecks[StartArea.Supply]);
+                Assert.True(confirm.IsEnabled);
+                startOperation.SelectStartAreaCommand.Execute(StartArea.Supply);
+                var supplyStatus = (TextBlock)startWindow.FindName("SelectedMaterialState");
+                startIo.SetInput(InputIo.PcbSupplyRotated, false);
+                await Dispatcher.Yield(DispatcherPriority.ContextIdle);
+                Assert.False(confirm.IsEnabled);
+                Assert.Equal(UiText.Get("Check PCB handoff conditions"), supplyStatus.Text);
+                Assert.Equal(UiText.Get("Supply: check the rotated and unrotated sensors. Exactly one must be ON."),
+                    Assert.Single(startOperation.StartBlockMessages).Text);
+                startIo.SetInput(InputIo.PcbSupplyRotated, true);
+                await Dispatcher.Yield(DispatcherPriority.ContextIdle);
+                Assert.True(confirm.IsEnabled);
+                Assert.Equal(UiText.Get(StartCheckState.HandoffReady), supplyStatus.Text);
+                Assert.Empty(startOperation.StartBlockMessages);
+                Assert.False(VirtualTestSupport.IsAt(supplyMotion, handoff));
+                startIo.AutoResponseEnabled = true;
                 confirm.Command.Execute(null);
                 Assert.True(await VirtualTestSupport.WaitUntilAsync(
-                    () => startState.AutomaticRunning && !startWindow.IsVisible, TimeSpan.FromSeconds(2)));
+                    () => startState.AutomaticRunning && !startWindow.IsVisible && supply.Handoff == PcbSupplyHandoff.Holding,
+                    TimeSpan.FromSeconds(2)),
+                    startState.AlarmDetail ?? string.Join(", ", startOperation.StartBlockMessages.Select(message => message.Text)));
+                Assert.True(VirtualTestSupport.IsAt(supplyMotion, handoff));
+                Assert.True(startIo.GetOutput(OutputIo.PcbSupplyGripperClosed));
+                Assert.True(startIo.GetOutput(OutputIo.PcbSupplyIpmFixerForward));
                 Assert.True(startOperation.StartCommand.IsRunning);
                 Assert.True(startOperation.ConfirmStartCommand.IsRunning);
                 await startOperation.StopCommand.ExecuteAsync(null);
@@ -1506,6 +1540,23 @@ public sealed class UiBindingTests
         Assert.Equal((4.5, 0.8), (feedBolt.FeedDistance, feedBolt.FeedSeconds));
         Assert.Equal((2.25, 0.5), (feedBolt.PreliminaryFeedDistance, feedBolt.PreliminaryFeedSeconds));
 
+        var offset = (TextBox)teachingView.FindName("RetighteningZOffsetInput");
+        var repeatTime = (TextBox)teachingView.FindName("RetighteningFeedSecondsInput");
+        var repeatRow = (Grid)offset.Parent;
+        Assert.Equal(Visibility.Visible, repeatRow.Visibility);
+        Assert.Empty(offset.Text);
+        Assert.Empty(repeatTime.Text);
+        offset.Text = "1.25";
+        offset.GetBindingExpression(TextBox.TextProperty)!.UpdateSource();
+        repeatTime.Text = "0.5";
+        repeatTime.GetBindingExpression(TextBox.TextProperty)!.UpdateSource();
+        Assert.Equal(1.25, feedBolt.RetighteningZOffset);
+        Assert.Equal(0.5, feedBolt.RetighteningFeedSeconds);
+        repeatTime.Text = "";
+        repeatTime.GetBindingExpression(TextBox.TextProperty)!.UpdateSource();
+        Assert.Null(feedBolt.RetighteningFeedSeconds);
+        Assert.Equal(0.8, feedBolt.FeedSeconds);
+
         Assert.True(feedSeconds.IsEnabled);
         Assert.True(feedDistance.IsEnabled);
         Assert.True(((TextBox)teachingView.FindName("PreliminaryFeedSecondsInput")).IsEnabled);
@@ -1515,6 +1566,7 @@ public sealed class UiBindingTests
         await Dispatcher.Yield(DispatcherPriority.DataBind);
         Assert.Equal("3.75", feedDistance.Text);
         Assert.Equal("1.2", feedSeconds.Text);
+        Assert.Equal(Visibility.Collapsed, repeatRow.Visibility);
         Assert.Empty(finalTorque.Text);
         finalTorque.Text = "4.5";
         finalTorque.GetBindingExpression(TextBox.TextProperty)!.UpdateSource();

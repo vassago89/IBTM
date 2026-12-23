@@ -202,6 +202,9 @@ public sealed class MachineStoreTests
             AutoResponseEnabled = false,
         };
         var transfer = VirtualTestSupport.CreateNgTransfer(io);
+        var motion = (IXyMotion)transfer.Motion.Feedback;
+        motion.Initialize();
+        Assert.True(await motion.HomeHorizontalAsync(1_000));
         io.SetInput(InputIo.NgCarrierPickupUp, true);
         io.SetInput(InputIo.NgCarrierPickupDown, false);
         var lowering = transfer.SetLiftUpAsync(false);

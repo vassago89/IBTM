@@ -53,7 +53,7 @@ public enum TeachingMotionHint
     None,
     [Description("Unit disabled in Settings")]
     UnitDisabled,
-    [Description("Raise NG pickup before XY movement")]
+    [Description("Raise the NG pickup and turn off its down output before XY movement")]
     RaiseNgPickup,
     [Description("Check LVDT up and shuttle down")]
     InspectionXyBlocked,
@@ -77,7 +77,7 @@ public enum TeachingMotionHint
     RegisterFiducials,
     [Description("Set camera resolution")]
     SetCameraResolution,
-    [Description("Lower the inspection backup before measuring")]
+    [Description("Lower the S3 backup before XY movement")]
     LowerInspectionBackup,
 }
 
@@ -1139,6 +1139,8 @@ public partial class TeachingViewModel : ObservableObject
                     return TeachingMotionHint.RaiseFasteningTooling;
                 case MotionGroup.InspectionGantry when !Inspection.IsRaised:
                     return TeachingMotionHint.RaiseNgPickup;
+                case MotionGroup.InspectionGantry when !Inspection.IsBackupLowered:
+                    return TeachingMotionHint.LowerInspectionBackup;
                 case MotionGroup.InspectionGantry when !Inspection.IsHorizontalMoveAllowed:
                     return TeachingMotionHint.InspectionXyBlocked;
                 case MotionGroup.InspectionGantry when (IsFiducialSelected || SelectedPoint?.UsesFiducialAlignment == true)
@@ -1146,8 +1148,6 @@ public partial class TeachingViewModel : ObservableObject
                     return TeachingMotionHint.SetCameraResolution;
                 case MotionGroup.InspectionGantry when SelectedPoint is { UsesFiducialAlignment: true } && !AreTeachingMarksRegistered:
                     return TeachingMotionHint.RegisterFiducials;
-                case MotionGroup.InspectionGantry when IsHeightTestSelected && Inspection.Station.BackupPlate != StationCylinderState.Down:
-                    return TeachingMotionHint.LowerInspectionBackup;
                 default:
                     return TeachingMotionHint.None;
             }

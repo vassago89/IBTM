@@ -84,6 +84,57 @@ public sealed class AdcProtocolTests
         Assert.True((await status).Status?.Ready);
     }
 
+    [Theory]
+    [InlineData("014F", "0087", 335, 135)]
+    [InlineData("0087", "007D", 135, 125)]
+    [InlineData("007D", "014F", 125, 335)]
+    [InlineData("0000", "0000", 0, 0)]
+    public async Task HCommReadsCurrentAlarmAndResultErrorAsSeparateWords(
+        string alarmHex, string errorHex, ushort alarm, ushort error)
+    {
+        using var transport = new HCommTransportStub(1);
+        using var bus = new AdcBus(transport.Communication, 1);
+        var status = bus.ReadControllerStatusAsync(1);
+        Assert.Equal(AdcRtuFrame.Build(1, AdcFunctionCode.ReadInputRegisters, [0x0C, 0xE7, 0, 7]),
+            await transport.NextRequestAsync());
+        // 3303–3309. Split the alarm word at the serial receive boundary.
+        var frame = AdcRtuFrame.Build(1, AdcFunctionCode.ReadInputRegisters,
+            Convert.FromHexString($"0E00020000000100000000{alarmHex}0001"));
+        transport.Receive(frame[..14]);
+        transport.Receive(frame[14..]);
+        Assert.Equal(alarm, (await status).Status!.Alarm);
+
+        var result = ((IAdcBus)bus).ReadFasteningResultAsync(1);
+        Assert.Equal(AdcRtuFrame.Build(1, AdcFunctionCode.ReadInputRegisters, [0x0C, 0x80, 0, 14]),
+            await transport.NextRequestAsync());
+        // 3200–3213. Both the event count and the screw count are 135.
+        transport.Receive(AdcRtuFrame.Build(1, AdcFunctionCode.ReadInputRegisters,
+            Convert.FromHexString($"1C008703450002030C0370012C0064000100650087{errorHex}000000020000")));
+        var received = await result;
+        Assert.Equal(135, received.EventCount);
+        Assert.Equal(135, received.ScrewCount);
+        Assert.Equal(error, received.Error);
+    }
+
+    [Fact]
+    public async Task HCommUnsolicitedResultCannotReplaceTheCurrentAlarm()
+    {
+        using var transport = new HCommTransportStub(1);
+        using var bus = new AdcBus(transport.Communication, 1);
+        var status = bus.ReadControllerStatusAsync(1);
+        await transport.NextRequestAsync();
+
+        // Both replies use 0x04. The earlier event has 135 in its speed and error words.
+        transport.Receive(AdcRtuFrame.Build(1, AdcFunctionCode.ReadInputRegisters,
+            Convert.FromHexString("1C000103450002030C0370008700640001006500010087000000020000")));
+        Assert.False(status.IsCompleted);
+        transport.Receive(AdcRtuFrame.Build(1, AdcFunctionCode.ReadInputRegisters,
+            Convert.FromHexString("0E00020000000000000000014F0000")));
+        var response = await status;
+        Assert.Null(response.Rejection);
+        Assert.Equal(335, response.Status!.Alarm);
+    }
+
     [Fact]
     public async Task HCommFirstDecodedStatusDoesNotRequireTheRawCallbackAttachedByThatReply()
     {

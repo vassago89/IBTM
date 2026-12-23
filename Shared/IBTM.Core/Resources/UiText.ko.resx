@@ -1189,8 +1189,8 @@
   <data name="ng pick" xml:space="preserve">
     <value>NG 픽업</value>
   </data>
-  <data name="ng pickup: move / raise carrier" xml:space="preserve">
-    <value>NG 픽업 이동 상승</value>
+  <data name="positioning and raising the s3 backup" xml:space="preserve">
+    <value>검사 헤드 위치 확인 및 S3 백업 상승</value>
   </data>
   <data name="ng shuttle" xml:space="preserve">
     <value>NG 셔틀</value>
@@ -1640,8 +1640,8 @@
   <data name="raise ng pickup (up=on, down=off)" xml:space="preserve">
     <value>NG 픽업 상승 필요 (UP=ON, DOWN=OFF)</value>
   </data>
-  <data name="raise ng pickup before xy movement" xml:space="preserve">
-    <value>XY 이동 전 NG 픽업 상승 필요</value>
+  <data name="raise the ng pickup and turn off its down output before xy movement" xml:space="preserve">
+    <value>XY 이동 전 NG 픽업 상승 및 하강 출력 OFF 필요</value>
   </data>
   <data name="raise placement cylinders" xml:space="preserve">
     <value>안착 실린더 상승 필요</value>
@@ -2408,8 +2408,8 @@
   <data name="waiting for transfer" xml:space="preserve">
     <value>이송 대기</value>
   </data>
-  <data name="waiting for transfer at ng pickup" xml:space="preserve">
-    <value>NG 픽업 이송 대기</value>
+  <data name="waiting for s3 transfer" xml:space="preserve">
+    <value>S3 이송 대기</value>
   </data>
   <data name="waiting for transfer supports" xml:space="preserve">
     <value>백업 준비 대기</value>
@@ -2824,8 +2824,41 @@
   <data name="completed" xml:space="preserve">
     <value>완료</value>
   </data>
-  <data name="ready for placement handoff" xml:space="preserve">
-    <value>PCB 인계 대기</value>
+  <data name="place held pcb on first unfinished heat sink" xml:space="preserve">
+    <value>흡착한 PCB로 첫 미완료 위치부터 안착</value>
+  </data>
+  <data name="check placement conditions" xml:space="preserve">
+    <value>안착 재개 조건 확인 필요</value>
+  </data>
+  <data name="placement: vacuum is on but the pcb is not detected. check the grip." xml:space="preserve">
+    <value>안착부 · 진공 ON, PCB 미감지 · 흡착 상태 확인</value>
+  </data>
+  <data name="check the held pcb and the remaining placement target at s1." xml:space="preserve">
+    <value>안착부 · S1 백업 상승 및 미완료 히트싱크 감지 확인</value>
+  </data>
+  <data name="placement: check lift up, ipm up, support feedback and stopped axes." xml:space="preserve">
+    <value>안착부 · 헤드와 IPM 상승·지지대 위치·축 정지 확인</value>
+  </data>
+  <data name="check both handoff positions and grips, or the placement y for the first unfinished heat sink." xml:space="preserve">
+    <value>한 장이면 양쪽 인계 위치·파지 상태 확인, 두 장이면 첫 미완료 히트싱크의 안착 Y 확인</value>
+  </data>
+  <data name="confirm supply fixer and gripper release before leaving handoff." xml:space="preserve">
+    <value>인계 위치 이탈 전 공급부 IPM 고정 해제 및 그리퍼 열림 확인 필요</value>
+  </data>
+  <data name="ready to resume pcb handoff" xml:space="preserve">
+    <value>PCB 인계 재개 가능</value>
+  </data>
+  <data name="check pcb handoff conditions" xml:space="preserve">
+    <value>PCB 인계 조건 확인 필요</value>
+  </data>
+  <data name="supply: check the gripper open and closed sensors. exactly one must be on." xml:space="preserve">
+    <value>공급부 · 그리퍼 열림·닫힘 센서 확인 (하나만 ON이어야 함)</value>
+  </data>
+  <data name="supply: check the rotated and unrotated sensors. exactly one must be on." xml:space="preserve">
+    <value>공급부 · 회전 전·후 센서 확인 (하나만 ON이어야 함)</value>
+  </data>
+  <data name="supply: {0} axis · {1}" xml:space="preserve">
+    <value>공급부 · {0}축 {1}</value>
   </data>
   <data name="i/o feedback unavailable" xml:space="preserve">
     <value>I/O 상태 확인 불가</value>
@@ -3295,6 +3328,10 @@
   <data name="closes the connection if the sdk does not finish a request. does not change the fixed hcomm response timeout." xml:space="preserve"><value>SDK 시간 초과 시 연결 종료 통신 응답 제한 1초 고정</value></data>
   <data name="final tightening before retightening" xml:space="preserve"><value>1차 본체결</value></data>
   <data name="retightening" xml:space="preserve"><value>추가 본체결</value></data>
+  <data name="z lift offset (mm)" xml:space="preserve"><value>Z 상승 Offset (mm)</value></data>
+  <data name="z descent time (s)" xml:space="preserve"><value>Z 하강 시간 (s)</value></data>
+  <data name="lift from the actual stop z. blank = return to final tightening start z." xml:space="preserve"><value>직전 체결의 실제 정지 Z 기준 상승량 · 공란이면 본체결 시작 Z까지 상승</value></data>
+  <data name="blank = use final tightening time." xml:space="preserve"><value>공란이면 본체결 하강 시간 사용</value></data>
   <data name="extra runs on the last ipm bolt per pcb (0 = off)" xml:space="preserve"><value>PCB별 마지막 IPM 추가 본체결 횟수 (0 = 끔)</value></data>
   <data name="check the tightening direction." xml:space="preserve"><value>체결기 회전 방향 확인</value></data>
   <data name="exclude data matrix from ng" xml:space="preserve"><value>데이터 매트릭스 NG 제외</value></data>
@@ -3555,7 +3592,15 @@
   <data name="test height" xml:space="preserve"><value>LVDT 시험 측정</value></data>
   <data name="move to the selected point and measure; bolts measure all three references first" xml:space="preserve"><value>선택 위치로 이동해 측정 · 볼트는 기준면 3점부터 측정</value></data>
   <data name="lower the inspection backup before measuring" xml:space="preserve"><value>검사 백업을 내린 후 측정</value></data>
-  <data name="stop inspection xy before lowering the lvdt" xml:space="preserve"><value>검사 XY 정지 후 LVDT 하강</value></data>
+  <data name="stop inspection xy before operating the ng pickup, lvdt or s3 backup" xml:space="preserve"><value>검사 XY 정지 후 NG 픽업·LVDT·S3 백업 조작</value></data>
+  <data name="lower the s3 backup before xy movement" xml:space="preserve"><value>검사 XY 이동 전 S3 백업 하강 필요</value></data>
+  <data name="waiting for s3 backup down" xml:space="preserve"><value>S3 백업 하강 대기</value></data>
+  <data name="check the s3 pickup position and raise the lvdt." xml:space="preserve"><value>S3 캐리어 픽업 위치와 LVDT 상승 확인</value></data>
+  <data name="to resume ng transfer, confirm pickup up, gripper closed, s3 empty and main conveyor stopped." xml:space="preserve"><value>NG 이송 재개 전 픽업 상승·그리퍼 닫힘·S3 캐리어 없음·메인 컨베이어 정지 확인 필요</value></data>
+  <data name="check the inspection waiting position and raise the lvdt." xml:space="preserve"><value>검사 대기 위치와 LVDT 상승 확인</value></data>
+  <data name="stop inspection xy and raise the lvdt before lifting the s3 backup." xml:space="preserve"><value>S3 백업 상승 전 검사 XY 정지 및 LVDT 상승 필요</value></data>
+  <data name="check the stopped conveyor, s3 carrier and raised pickup." xml:space="preserve"><value>컨베이어 정지·S3 캐리어 감지·픽업 상승 확인</value></data>
+  <data name="confirm the conveyor is stopped and the s3 stopper is up before lowering the backup." xml:space="preserve"><value>S3 백업 하강 전 컨베이어 정지·스토퍼 상승 확인</value></data>
   <data name="mark midpoint: x {0:+0.###;-0.###;0} mm / y {1:+0.###;-0.###;0} mm / rotation {2:+0.###;-0.###;0}°" xml:space="preserve"><value>마크 중점 이동: X {0:+0.###;-0.###;0} mm / Y {1:+0.###;-0.###;0} mm / 회전 {2:+0.###;-0.###;0}°</value></data>
   <data name="measured: {0:0.###} mm" xml:space="preserve"><value>측정값 {0:0.###} mm</value></data>
   <data name="reference: {0:0.###} mm / height: {1:0.###} mm" xml:space="preserve"><value>기준면 {0:0.###} mm / 높이 {1:0.###} mm</value></data>
@@ -3570,8 +3615,7 @@
   <data name="start blocked" xml:space="preserve"><value>시작 조건 확인</value></data>
   <data name="vacuum releases on start" xml:space="preserve"><value>시작 시 진공 해제</value></data>
   <data name="reinspect on start" xml:space="preserve"><value>시작 시 재검사</value></data>
-  <data name="supply: support the pcb and release the fixer and gripper" xml:space="preserve"><value>공급부 · PCB를 받친 뒤 ‘고정·그리퍼 해제’</value></data>
-  <data name="placement: support the pcb and release vacuum" xml:space="preserve"><value>안착부 · PCB를 받친 뒤 ‘흡착 해제’</value></data>
+  <data name="placement: vacuum output on without suction. check the pcb and release vacuum." xml:space="preserve"><value>안착부 · 진공 출력 ON, 흡착 미감지 · PCB 지지 상태 확인 후 ‘흡착 해제’</value></data>
   <data name="s2: hold the bolt and switch off the pickup head vacuum pump" xml:space="preserve"><value>S2 · 볼트를 받치고 개별 I/O에서 ‘픽업 헤드 진공 펌프’가 ON이면 끄기 → 볼트 제거 후 진공 감지 OFF 확인</value></data>
   <data name="s3: support the carrier and open the gripper" xml:space="preserve"><value>S3 · 캐리어를 받친 뒤 ‘그리퍼 열기’</value></data>
   <data name="placement: remove the pcb before homing" xml:space="preserve"><value>안착부 · 핸들러에서 PCB를 꺼낸 뒤 전체 원점 복귀</value></data>
@@ -3659,6 +3703,9 @@
   </data>
   <data name="adc {0}/{1} status monitor is disconnected." xml:space="preserve">
     <value>ADC {0}/{1} 상태 수신 연결 끊김</value>
+  </data>
+  <data name="adc {0}/{1}: pickup stop timeout; run={2}, ready={3}." xml:space="preserve">
+    <value>ADC {0}/{1} 픽업 회전 정지 확인 시간 초과 · RUN={2}, READY={3}</value>
   </data>
   <data name="adc {0}/{1}: ready timeout after preset selection; requested preset={2}, actual preset={3}, ready={4}; last rejection={5}." xml:space="preserve">
     <value>ADC {0}/{1} 프리셋 변경 후 READY 시간 초과 · 요청 프리셋={2}, 현재 프리셋={3}, READY={4} · 최근 응답 오류={5}</value>
@@ -3876,8 +3923,8 @@
   <data name="inspection has no active carrier job." xml:space="preserve">
     <value>진행 중인 검사 캐리어 작업 없음</value>
   </data>
-  <data name="inspection requires a present carrier, plate down, stopper up, stopped belt and clear pickup." xml:space="preserve">
-    <value>검사 조건 미충족 · 캐리어 감지, 백업 하강, 스토퍼 상승, 벨트 정지, 픽업 간섭 없음 확인 필요</value>
+  <data name="inspection requires a present carrier, plate down, confirmed stopper position, stopped belt and clear pickup." xml:space="preserve">
+    <value>검사 조건 미충족 · 캐리어 감지, 백업 하강, 스토퍼 위치(상승 또는 하강), 벨트 정지, 픽업 간섭 없음 확인 필요</value>
   </data>
   <data name="invalid ajin position (axis={0}, position={1}, millimeters={2})." xml:space="preserve">
     <value>AJIN 위치값 오류 · 축={0}, 위치={1}, mm={2}</value>
@@ -3962,9 +4009,6 @@
   </data>
   <data name="move fastech z" xml:space="preserve">
     <value>FASTECH Z 이동</value>
-  </data>
-  <data name="ng carrier pickup must be raised before inspection xy movement." xml:space="preserve">
-    <value>검사 XY 이동 전 NG 캐리어 픽업 상승 필요</value>
   </data>
   <data name="ng transfer feedback is already attached." xml:space="preserve">
     <value>NG 이송 상태가 이미 연결됨</value>
@@ -4117,8 +4161,8 @@
   <data name="release placement vacuum before starting." xml:space="preserve">
     <value>시작 전 안착부 진공 해제 필요</value>
   </data>
-  <data name="remove the supply pcb before starting a new run." xml:space="preserve">
-    <value>새 작업 시작 전 공급부 PCB 제거 필요</value>
+  <data name="check the supply gripper, rotation and stopped axes before resuming pcb handoff." xml:space="preserve">
+    <value>공급부 · PCB 인계 재개 전 그리퍼 닫힘·회전 위치·축 정지 확인</value>
   </data>
   <data name="response timeout must be positive." xml:space="preserve">
     <value>응답 제한 시간은 0보다 크게 입력</value>
@@ -4429,8 +4473,8 @@
   <data name="fastening horizontal movement requires both heads up. current pickup head: {0}; shooting head: {1}." xml:space="preserve">
     <value>체결 XY 이동 전 두 헤드 상승 필요 · 픽업: {0}, 슈팅: {1}</value>
   </data>
-  <data name="inspection/ng horizontal movement requires the pickup up. current lift: {0}." xml:space="preserve">
-    <value>검사·NG 이송 XY 이동 전 픽업 상승 필요 · 현재: {0}</value>
+  <data name="inspection xy requires the ng pickup up and its down output off. current lift: {0}." xml:space="preserve">
+    <value>검사 XY 이동 시 NG 픽업 상승 및 하강 출력 OFF 필요 · 현재 센서 상태 {0}</value>
   </data>
   <data name="invalid or unchanged i/o counts: {0}. counts must fit the sdk channel address range and expose at least one i/o channel." xml:space="preserve">
     <value>I/O 채널 수 응답 이상: {0} · SDK 주소 범위 내 채널이 하나 이상 필요</value>

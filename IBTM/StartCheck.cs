@@ -34,8 +34,10 @@ public enum StartCheckState
     Completed,
     [Description("Ready to rework")]
     ReworkReady,
-    [Description("Ready for Placement handoff")]
+    [Description("Ready to resume PCB handoff")]
     HandoffReady,
+    [Description("Place held PCB on first unfinished heat sink")]
+    PlacementReady,
     [Description("Disabled")]
     Disabled,
     [Description("Ready")]

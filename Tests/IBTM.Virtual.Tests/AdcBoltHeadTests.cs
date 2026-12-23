@@ -584,6 +584,21 @@ public sealed class AdcBoltHeadTests
     }
 
     [Fact]
+    public async Task PickupRotationMustStopBeforeTightening()
+    {
+        using var bus = new AdcControllerStub { StopPollsRemaining = -1, SuppressCompletion = true };
+        var (io, head) = Create(bus, new() { ResponseTimeoutMilliseconds = 100, ReadAttempts = 1, StatusPollMilliseconds = 10 });
+        await head.SelectPresetAsync(1);
+        io.SetOutput(OutputIo.PickupBoltStart, true);
+        io.SetOutput(OutputIo.PickupBoltStart, false);
+
+        await Assert.ThrowsAsync<TimeoutException>(() => head.CheckReadyAsync(waitForStop: true));
+        Assert.True(head.Monitor.Sample?.Status?.Running);
+        Assert.False(io.GetOutput(OutputIo.PickupBoltStart));
+        Assert.Equal(1, bus.StartWrites);
+    }
+
+    [Fact]
     public async Task ReadinessUsesTheConfiguredReadAttemptBudget()
     {
         using var bus = new AdcControllerStub { StatusReadDelayMilliseconds = 140 };

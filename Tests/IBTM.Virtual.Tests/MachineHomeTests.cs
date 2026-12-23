@@ -896,7 +896,8 @@ public sealed class MachineHomeTests
         Assert.False(gantry.Motion.Feedback.IsMoving);
         Assert.Equal(MachineAlarm.NgCarrierTransfer, state.Alarm);
         Assert.Contains("pickup Up", state.AlarmDetail);
-        Assert.Contains("Current lift: Between", state.AlarmDetail);
+        Assert.Equal(StationCylinderState.Between, gantry.Lift);
+        Assert.Contains($"Current lift: {UiText.Get(StationCylinderState.Between)}", state.AlarmDetail);
 
         io.SetInput(InputIo.NgCarrierPickupUp, true);
         await machine.ResetAsync();

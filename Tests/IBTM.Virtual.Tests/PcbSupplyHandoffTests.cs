@@ -550,24 +550,57 @@ public sealed class PcbSupplyHandoffTests
         Assert.True(rig.Io.GetOutput(OutputIo.PcbSupplyGripperClosed));
     }
 
-    [Fact]
-    public async Task NewRunRejectsHeldPcbWithoutCompletedHandoff()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task HeldPcbResumesForwardTravelWithoutOpeningGripper(bool rotated)
     {
         using var rig = new HandoffRig();
         rig.Io.Initialize();
         rig.Motion.Initialize();
         await HomeAsync(rig.Motion, 2_000);
         await rig.Supplier.MoveAxisAsync(MotionAxis.X, rig.Settings.HandoffPosition.X + 10);
+        await ((IIoService)rig.Io).SetOutputAndWaitAsync(OutputIo.PcbSupplyRotate, rotated);
         rig.Io.SetInput(InputIo.PcbSupplyPcbDetected, true);
         await ((IIoService)rig.Io).SetOutputAndWaitAsync(OutputIo.PcbSupplyGripperClosed, true);
         rig.Io.SetOutput(OutputIo.PcbSupplyIpmFixerForward, true);
-        Assert.False(rig.Supplier.IsHandoffRestartAllowed);
-        var commanded = false;
-        rig.Motion.MovingChanged += moving => commanded |= moving;
-        rig.Io.OutputChanged += (output, on) => commanded = true;
-        await Assert.ThrowsAsync<InvalidOperationException>(() => rig.Supplier.RunAsync(rig.Placement));
-        Assert.False(commanded);
+        Assert.True(rig.Supplier.IsHandoffRestartAllowed);
+        var target = rig.Settings.HandoffPosition;
+        var previousX = rig.Motion.Position.X;
+        var unrotatedAtHandoff = false;
+        rig.Motion.PositionChanged += (x, y, z) =>
+        {
+            Assert.Equal(PcbSupplyHandoff.Unavailable, rig.Supplier.Handoff);
+            if (x != previousX)
+                Assert.Equal(rig.Settings.TravelZ, z);
+            previousX = x;
+        };
+        rig.Io.OutputChanged += (output, on) =>
+        {
+            Assert.False(output is OutputIo.PcbSupplyGripperClosed or OutputIo.PcbSupplyIpmFixerForward);
+            if (output == OutputIo.PcbSupplyRotate)
+            {
+                Assert.False(on);
+                Assert.Equal((target.X, target.Y, target.Z), rig.Motion.Position);
+                unrotatedAtHandoff = true;
+            }
+        };
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+        var run = rig.Supplier.RunAsync(rig.Placement, stop.Token);
+        try
+        {
+            await WaitUntilAsync(() => rig.Supplier.Handoff == PcbSupplyHandoff.Holding);
+            Assert.Equal((target.X, target.Y, target.Z), rig.Motion.Position);
+            Assert.Equal(rotated, unrotatedAtHandoff);
+            Assert.Equal(PcbSupplyRotationState.Unrotated, rig.Supplier.Rotation);
+        }
+        finally
+        {
+            stop.Cancel();
+            await run;
+        }
         Assert.True(rig.Supplier.PcbSecured);
+        Assert.True(rig.Io.GetOutput(OutputIo.PcbSupplyIpmFixerForward));
     }
 
     [Theory]
@@ -712,8 +745,10 @@ public sealed class PcbSupplyHandoffTests
         Assert.Equal(PcbSupplyHandoff.Released, rig.Supplier.Handoff);
     }
 
-    [Fact]
-    public async Task ColdStartResumesConfirmedHandoffWithoutMovingOrReleasingEarly()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ColdStartResumesConfirmedHandoffWithoutMovingOrReleasingEarly(bool rotated)
     {
         using var rig = new HandoffRig();
         rig.Io.Initialize();
@@ -725,6 +760,7 @@ public sealed class PcbSupplyHandoffTests
         var target = rig.Settings.HandoffPosition;
         await rig.Motion.MoveToXYAsync(target.X, target.Y, rig.Settings.Motion.HorizontalSpeed);
         await rig.Motion.MoveAxisAsync(MotionAxis.Z, target.Z, rig.Settings.Motion.ZSpeed);
+        await ((IIoService)rig.Io).SetOutputAndWaitAsync(OutputIo.PcbSupplyRotate, rotated);
 
         Assert.True(VirtualTestSupport.IsAt(rig.Supplier.Motion.Feedback, rig.Settings.HandoffPosition));
         Assert.True(rig.Supplier.PcbSecured);
@@ -733,10 +769,14 @@ public sealed class PcbSupplyHandoffTests
         Assert.True(rig.Supplier.IsHandoffRestartAllowed);
 
         var moved = false;
-        var changedGripOrRotation = false;
+        var changedGrip = false;
+        var unrotated = false;
         rig.Motion.MovingChanged += moving => moved |= moving;
-        rig.Io.OutputChanged += (output, on) => changedGripOrRotation |= output
-            is OutputIo.PcbSupplyRotate or OutputIo.PcbSupplyGripperClosed or OutputIo.PcbSupplyIpmFixerForward;
+        rig.Io.OutputChanged += (output, on) =>
+        {
+            changedGrip |= output is OutputIo.PcbSupplyGripperClosed or OutputIo.PcbSupplyIpmFixerForward;
+            unrotated |= output == OutputIo.PcbSupplyRotate && !on;
+        };
         var waiting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         rig.Supplier.Trace += message =>
         {
@@ -749,7 +789,8 @@ public sealed class PcbSupplyHandoffTests
         {
             await waiting.Task.WaitAsync(stop.Token);
             Assert.False(moved);
-            Assert.False(changedGripOrRotation);
+            Assert.False(changedGrip);
+            Assert.Equal(rotated, unrotated);
             Assert.Equal(PcbSupplyHandoff.Holding, rig.Supplier.Handoff);
             rig.Placement.Handoff = PcbPlacementHandoff.Holding;
             await WaitUntilAsync(() => rig.Supplier.Phase == PcbSupplyState.WaitingForPlacementClear);
@@ -798,7 +839,7 @@ public sealed class PcbSupplyHandoffTests
         Assert.True(interrupted);
         Assert.False(rig.Motion.IsMoving);
         Assert.Equal(PcbSupplyHandoff.Unavailable, rig.Supplier.Handoff);
-        Assert.False(rig.Supplier.IsHandoffRestartAllowed);
+        Assert.Equal(!loseGrip, rig.Supplier.IsHandoffRestartAllowed);
         Assert.True(rig.Io.GetOutput(OutputIo.PcbSupplyGripperClosed));
         Assert.True(rig.Io.GetOutput(OutputIo.PcbSupplyIpmFixerForward));
     }
@@ -819,6 +860,7 @@ public sealed class PcbSupplyHandoffTests
         await ((IIoService)rig.Io).SetOutputAndWaitAsync(OutputIo.PcbSupplyGripperClosed, true);
         rig.Io.SetOutput(OutputIo.PcbSupplyIpmFixerForward, true);
         Assert.Equal(valid ? PcbSupplyHandoff.Holding : PcbSupplyHandoff.Unavailable, rig.Supplier.Handoff);
+        Assert.Equal(rotated != unrotated, rig.Supplier.IsHandoffRestartAllowed);
     }
 
     [Theory]

@@ -13,6 +13,7 @@ namespace IBTM.PcbPlacement;
 
 public sealed class PcbPlacer : AutoUnit, IPcbPlacementHandoff
 {
+    private const double RestartPositionTolerance = 0.05;
     private readonly IXyMotion _motion;
     private readonly PcbPlacementHandlerSettings _settings;
     private readonly IPcbSupplyHandoff _supply;
@@ -107,7 +108,29 @@ public sealed class PcbPlacer : AutoUnit, IPcbPlacementHandoff
 
     public bool PcbSecured => Pcb == PlacementPcbState.Secured;
 
-    // Current run phase; START always begins a new handoff.
+    public bool IsHoldingAtReceive
+    {
+        get
+        {
+            if (!Io.IsReady || !PcbSecured || Io.GetOutput(OutputIo.PcbPlacementIpmDown)
+                || Lift != StationCylinderState.Up || !MotionServiceBase.IsReadyAndStopped(_motion)
+                || _settings.ReceiveZ is not { } receiveZ)
+                return false;
+            var current = _motion.Position;
+            return Math.Abs(current.X - _settings.HandoffPosition.X) <= RestartPositionTolerance
+                && Math.Abs(current.Y - _settings.HandoffPosition.Y) <= RestartPositionTolerance
+                && Math.Abs(current.Z - receiveZ) <= RestartPositionTolerance;
+        }
+    }
+
+    public bool IsAtPlacementY(HeatSinkSlot target)
+    {
+        // Supply can pick the next PCB only after Placement has reached this Y.
+        var y = _motion.Position.Y;
+        return Math.Abs(y - GetHeatSinkPosition(target).Y) <= RestartPositionTolerance
+            && Math.Abs(y - _settings.HandoffPosition.Y) > RestartPositionTolerance;
+    }
+
     public PcbPlacementState Phase { get; private set; }
 
     private void EnterStep(
@@ -146,7 +169,7 @@ public sealed class PcbPlacer : AutoUnit, IPcbPlacementHandoff
     // Selected by the running sequence; bindings must not select a target from live inputs.
     public HeatSinkSlot? ActivePcb { get; private set; }
 
-    internal HeatSinkSlot? TargetHeatSink
+    public HeatSinkSlot? TargetHeatSink
     {
         get
         {
@@ -183,17 +206,20 @@ public sealed class PcbPlacer : AutoUnit, IPcbPlacementHandoff
     }
 
     public async Task RunAsync(
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default, HeatSinkSlot? heldTarget = null)
     {
         if (cancellationToken.IsCancellationRequested)
             return;
-        if (_units.PcbPlacement && Io.GetInput(InputIo.PcbPlacementVacuumDetected))
-            throw new InvalidOperationException(UiText.Get("Release Placement vacuum before starting."));
-        if (_units.PcbPlacement && IsIpmSupportEngaged != false
-            && Io.GetInput(InputIo.PcbPlacementPcbDetected))
-            throw new InvalidOperationException(UiText.Get("Check the PCB on the Placement IPM support before starting a new handoff."));
+        if (_units.PcbPlacement && heldTarget is null)
+        {
+            if (Io.GetInput(InputIo.PcbPlacementVacuumDetected))
+                throw new InvalidOperationException(UiText.Get("Release Placement vacuum before starting."));
+            if (IsIpmSupportEngaged != false && Io.GetInput(InputIo.PcbPlacementPcbDetected))
+                throw new InvalidOperationException(UiText.Get("Check the PCB on the Placement IPM support before starting a new handoff."));
+        }
         _runTargets = null;
-        Phase = _units.PcbPlacement ? PcbPlacementState.Retracting
+        Phase = heldTarget is not null ? PcbPlacementState.PlacingPcb
+            : _units.PcbPlacement ? PcbPlacementState.Retracting
             : PcbPlacementState.WaitingForCarrier;
         using var operation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         void CheckCarrier()
@@ -208,7 +234,13 @@ public sealed class PcbPlacer : AutoUnit, IPcbPlacementHandoff
             Changed += CheckCarrier;
             BeginRun(_units.PcbPlacement ? Phase : PcbPlacementState.Disabled);
             _supply.Changed += WakeRun;
-            if (_units.PcbPlacement)
+            if (heldTarget is { } target)
+            {
+                if (!_units.PcbPlacement || !Station.CarrierSeated || TargetHeatSink != target || !PcbSecured)
+                    throw new MotionInterlockException(UiText.Get("Check the held PCB and the remaining placement target at S1."));
+                await ExecuteStepAsync(PcbPlacementState.PlacingPcb, target, operation.Token);
+            }
+            else if (_units.PcbPlacement)
             {
                 await MoveToStandbyAsync(TargetHeatSink ?? HeatSinkSlot.HeatSink1, operation.Token);
                 EnterStep(PcbPlacementState.WaitingForCarrier);
@@ -312,7 +344,7 @@ public sealed class PcbPlacer : AutoUnit, IPcbPlacementHandoff
                 await PrepareHandoffAsync(cancellationToken);
                 break;
             case PcbPlacementState.PreparingPlacement:
-                await MoveToStandbyAsync(
+                await LeaveHandoffAsync(
                     heatSink ?? throw new InvalidOperationException(UiText.Get("No placement target is selected.")),
                     cancellationToken);
                 // Publish Clear only after the Z/Y departure, and wait for Supply to acknowledge it.
@@ -427,9 +459,16 @@ public sealed class PcbPlacer : AutoUnit, IPcbPlacementHandoff
         await MoveToStandbyAsync(TargetHeatSink ?? HeatSinkSlot.HeatSink1, cancellationToken);
     }
 
-    private async Task MoveToStandbyAsync(HeatSinkSlot? departure, CancellationToken cancellationToken)
+    public async Task LeaveHandoffAsync(HeatSinkSlot target, CancellationToken cancellationToken)
     {
-        var carryingPcb = PcbSecured;
+        if (!Station.CarrierSeated || TargetHeatSink != target)
+            throw new MotionInterlockException(UiText.Get("Check the held PCB and the remaining placement target at S1."));
+        await MoveToStandbyAsync(target, cancellationToken, requireGrip: true);
+    }
+
+    private async Task MoveToStandbyAsync(HeatSinkSlot? departure, CancellationToken cancellationToken, bool requireGrip = false)
+    {
+        var carryingPcb = requireGrip || PcbSecured;
         using var preparation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         void CheckHolding()
         {

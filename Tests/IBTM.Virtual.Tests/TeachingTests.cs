@@ -168,6 +168,48 @@ public sealed class TeachingTests
     }
 
     [Fact]
+    public async Task InspectionXyRequiresPickupDownOutputOffBeforeAndDuringTravel()
+    {
+        var settings = FlowSettings();
+        settings.Units = EnableOnly(MachineUnit.Inspection);
+        await using var services = CreateServices(settings);
+        var machine = services.GetRequiredService<MachineController>();
+        var inspection = services.GetRequiredService<InspectionStation>();
+        var io = services.GetRequiredService<VirtualIoService>();
+        await machine.InitializeAsync();
+        await machine.HomeAsync(CancellationToken.None);
+        try
+        {
+            // Hold the UP sensor on while the valve changes.
+            io.AutoResponseEnabled = false;
+            io.SetOutput(OutputIo.NgCarrierPickupDown, true);
+            Assert.Equal(StationCylinderState.Up, inspection.Lift);
+            Assert.False(inspection.IsHorizontalMoveAllowed);
+            await Assert.ThrowsAsync<MotionInterlockException>(() => inspection.MoveToAsync(new() { X = 100 }));
+            await Assert.ThrowsAsync<MotionInterlockException>(() => inspection.HomeHorizontalAsync());
+            Assert.Equal(OutputBlockReason.None, machine.ToggleDiagnosticOutput(OutputIo.NgCarrierPickupDown));
+            Assert.True(inspection.IsHorizontalMoveAllowed);
+
+            var move = inspection.MoveToAsync(new() { X = 100 }, velocity: 1);
+            await WaitUntilAsync(() => inspection.Motion.Feedback.IsMoving);
+            Assert.Equal(OutputBlockReason.InspectionXyNotStopped, machine.ToggleDiagnosticOutput(OutputIo.NgCarrierPickupDown));
+            await Assert.ThrowsAsync<MotionInterlockException>(() => inspection.SetLiftUpAsync(false));
+            Assert.False(io.GetOutput(OutputIo.NgCarrierPickupDown));
+
+            io.SetOutput(OutputIo.NgCarrierPickupDown, true);
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => move.WaitAsync(TimeSpan.FromSeconds(2)));
+            Assert.Equal(StationCylinderState.Up, inspection.Lift);
+            Assert.Equal(MachineAlarm.NgCarrierTransfer, services.GetRequiredService<MachineState>().Alarm);
+            Assert.False(inspection.Motion.Feedback.IsMoving);
+        }
+        finally
+        {
+            io.AutoResponseEnabled = true;
+            await machine.ShutdownAsync();
+        }
+    }
+
+    [Fact]
     public async Task InspectionXyRequiresRetractedLvdtThroughoutTravel()
     {
         var settings = FlowSettings();
@@ -211,6 +253,39 @@ public sealed class TeachingTests
             await machine.ResetAsync();
             await inspection.MoveToAsync(new() { X = 1 });
             Assert.Equal(1, inspection.Motion.Feedback.Position.X);
+        }
+        finally
+        {
+            await machine.ShutdownAsync();
+        }
+    }
+
+    [Fact]
+    public async Task InspectionXyRequiresLoweredBackupThroughoutTravel()
+    {
+        var settings = FlowSettings();
+        settings.Units = EnableOnly(MachineUnit.Inspection);
+        await using var services = CreateServices(settings);
+        var machine = services.GetRequiredService<MachineController>();
+        var inspection = services.GetRequiredService<InspectionStation>();
+        var io = services.GetRequiredService<VirtualIoService>();
+        await machine.InitializeAsync();
+        await machine.HomeAsync(CancellationToken.None);
+        try
+        {
+            var move = inspection.MoveToAsync(new() { X = 100 }, velocity: 1);
+            await WaitUntilAsync(() => inspection.Motion.Feedback.IsMoving);
+            Assert.Equal(OutputBlockReason.InspectionXyNotStopped, machine.ToggleDiagnosticOutput(OutputIo.InspectionBackupPlateUp));
+            io.SetInput(InputIo.InspectionBackupPlateDown, false);
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => move.WaitAsync(TimeSpan.FromSeconds(2)));
+            Assert.Equal(MachineAlarm.Inspection, services.GetRequiredService<MachineState>().Alarm);
+            Assert.False(inspection.IsHorizontalMoveAllowed);
+            await Assert.ThrowsAsync<MotionInterlockException>(() => inspection.MoveAxisAsync(MotionAxis.Y, 10, 1));
+            io.SetInput(InputIo.InspectionBackupPlateUp, true);
+            await Assert.ThrowsAsync<MotionInterlockException>(() => inspection.JogAsync(MotionAxis.X, 1));
+            await Assert.ThrowsAsync<MotionInterlockException>(() => inspection.HomeHorizontalAsync());
+            io.SetInput(InputIo.InspectionBackupPlateDown, true);
+            await Assert.ThrowsAsync<MotionInterlockException>(() => inspection.MoveToWaitingPositionAsync(CancellationToken.None));
         }
         finally
         {

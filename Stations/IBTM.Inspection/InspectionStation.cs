@@ -20,6 +20,7 @@ public sealed record CarrierImage(AxisPosition Center, ImageFrame Frame);
 
 public sealed class InspectionStation : AutoUnit, INgCarrierTransferFeedback
 {
+    private const double PositionToleranceMm = 0.05;
     private readonly ILogger<InspectionStation>? _log;
     private readonly IXyMotion _motion;
     private readonly InspectionGantrySettings _gantrySettings;
@@ -69,7 +70,7 @@ public sealed class InspectionStation : AutoUnit, INgCarrierTransferFeedback
             InputIo.NgCarrierGripperClosed,
             InputIo.InspectionProbeUp,
             InputIo.InspectionProbeDown,
-        ], [OutputIo.MainConveyorRun, OutputIo.InspectionProbeDown])
+        ], [OutputIo.MainConveyorRun, OutputIo.NgCarrierPickupDown, OutputIo.InspectionProbeDown, OutputIo.InspectionBackupPlateUp])
     {
         _log = log;
         Station = station;
@@ -160,23 +161,38 @@ public sealed class InspectionStation : AutoUnit, INgCarrierTransferFeedback
         }
     }
 
-    public bool IsRaised => Io.GetInput(InputIo.NgCarrierPickupUp) && !Io.GetInput(InputIo.NgCarrierPickupDown);
+    public bool IsRaised => Lift == StationCylinderState.Up && !Io.GetOutput(OutputIo.NgCarrierPickupDown);
 
     public bool IsClear => IsRaised && !IsTransferPending;
 
     public bool IsProbeRetracted => Io.GetInput(InputIo.InspectionProbeUp)
         && !Io.GetInput(InputIo.InspectionProbeDown) && !Io.GetOutput(OutputIo.InspectionProbeDown);
 
-    public bool IsHorizontalMoveAllowed => IsRaised && IsProbeRetracted
+    public bool IsBackupLowered => Station.BackupPlate == StationCylinderState.Down
+        && !Io.GetOutput(OutputIo.InspectionBackupPlateUp);
+
+    public bool IsHorizontalMoveAllowed => IsRaised && IsProbeRetracted && IsBackupLowered
         && (!_waitingForShuttleDown || _ngConveyor.ShuttleLift == StationCylinderState.Down);
+
+    public bool IsAtCarrierPickup => IsAtPosition(_settings.CarrierPickupPosition);
+
+    private bool IsAtPosition(AxisPosition? target)
+    {
+        if (target is null || !MotionServiceBase.IsReadyAndStopped(_motion))
+            return false;
+        var actual = _motion.Position;
+        return Math.Abs(actual.X - target.X) <= PositionToleranceMm
+            && Math.Abs(actual.Y - target.Y) <= PositionToleranceMm;
+    }
 
     public bool IsAtInspectionPosition
     {
         get
         {
+            var stopper = Station.Stopper;
             return Station.CarrierPresent
-                && Station.BackupPlate == StationCylinderState.Down
-                && Station.Stopper == StationCylinderState.Up
+                && IsBackupLowered
+                && (stopper == StationCylinderState.Up || _units.Inspection && stopper == StationCylinderState.Down)
                 && !Io.GetOutput(OutputIo.MainConveyorRun);
         }
     }
@@ -189,8 +205,11 @@ public sealed class InspectionStation : AutoUnit, INgCarrierTransferFeedback
     {
         get
         {
-            return Station.Completed
-                && (IsAtInspectionPosition || Station.CarrierSeated);
+            if (!Station.Completed)
+                return false;
+            // Both supports can be down during inspection and after a rear release.
+            return Station.CarrierSeated
+                || IsAtInspectionPosition && (InspectionRequested || Station.Stopper == StationCylinderState.Up);
         }
     }
 
@@ -240,8 +259,9 @@ public sealed class InspectionStation : AutoUnit, INgCarrierTransferFeedback
                 return false;
             if (!_units.Inspection)
                 return true;
-            // Waiting is entered only after the return move completes in this run.
+            // Waiting follows a completed return or a confirmed hold at the waiting position.
             return Step is InspectionStationState.Waiting
+                && IsBackupLowered
                 && MotionServiceBase.IsReadyAndStopped(_motion);
         }
     }
@@ -250,7 +270,7 @@ public sealed class InspectionStation : AutoUnit, INgCarrierTransferFeedback
     {
         Station.RequireCurrentJob(job);
         if (!IsAtInspectionPosition || !IsClear)
-            throw new InvalidOperationException(UiText.Get("Inspection requires a present carrier, plate DOWN, stopper UP, stopped belt and clear pickup."));
+            throw new InvalidOperationException(UiText.Get("Inspection requires a present carrier, plate DOWN, confirmed stopper position, stopped belt and clear pickup."));
         _inspectionRequestedJob = job;
         NotifyChanged();
     }
@@ -309,9 +329,13 @@ public sealed class InspectionStation : AutoUnit, INgCarrierTransferFeedback
         get
         {
             if (_waitingForShuttleDown && IsClear && Gripper == NgTransferGripperState.Open)
+            {
+                if (!IsBackupLowered)
+                    return InspectionStationState.WaitingForBackupDown;
                 return _ngConveyor.ShuttleLift == StationCylinderState.Down
                     ? InspectionStationState.ReturningToWaitingPosition
                     : InspectionStationState.WaitingForShuttleDown;
+            }
             if (CarrierSeatingRequested)
                 return InspectionStationState.SeatingCarrier;
             if (!_units.Inspection)
@@ -325,10 +349,15 @@ public sealed class InspectionStation : AutoUnit, INgCarrierTransferFeedback
                 return InspectionStationState.PreparingTransfer;
             if (Station.CarrierSeated && Station.Completed && RouteToNg)
             {
+                if (!IsAtCarrierPickup)
+                    return _units.MainConveyor
+                        ? InspectionStationState.WaitingForDestination : InspectionStationState.SeatingCarrier;
                 return IsSupportReady(NgTransferDestination.Station) && _ngConveyor.IsReceiveAllowed
                     ? InspectionStationState.PickingCarrier : InspectionStationState.WaitingForDestination;
             }
 
+            if (!IsBackupLowered)
+                return InspectionStationState.WaitingForBackupDown;
             if (!IsReadyToInspect)
                 return IsWaitingForConveyor
                     ? InspectionStationState.WaitingForConveyor : InspectionStationState.Waiting;
@@ -419,8 +448,10 @@ public sealed class InspectionStation : AutoUnit, INgCarrierTransferFeedback
                     return false;
                 case InspectionStationState.Waiting or InspectionStationState.WaitingForConveyor:
                 case InspectionStationState.TeachingRequired:
-                    // A change of waiting reason does not require another return move.
-                    if (IsClear && Step is not InspectionStationState.Waiting
+                    var parkedAfterLowering = Step is InspectionStationState.WaitingForBackupDown
+                        && IsAtPosition(_settings.WaitingPosition);
+                    if (IsClear && !parkedAfterLowering && !(_units.MainConveyor && Station.Completed && RouteToNg)
+                            && Step is not InspectionStationState.Waiting
                             and not InspectionStationState.WaitingForConveyor
                             and not InspectionStationState.TeachingRequired
                             and not InspectionStationState.ReturningToWaitingPosition
@@ -434,6 +465,9 @@ public sealed class InspectionStation : AutoUnit, INgCarrierTransferFeedback
                 case InspectionStationState.WaitingForShuttleDown:
                     EnterStep(state, workId: Station.CurrentJob.Id, waitingFor: $"shuttle Down; current={_ngConveyor.ShuttleLift}");
                     return false;
+                case InspectionStationState.WaitingForBackupDown:
+                    EnterStep(state, workId: Station.CurrentJob.Id, waitingFor: $"S3 backup Down; current={Station.BackupPlate}");
+                    return false;
                 case InspectionStationState.CompletingInspection:
                 {
                     EnterStep(state, workId: Station.CurrentJob.Id);
@@ -441,7 +475,8 @@ public sealed class InspectionStation : AutoUnit, INgCarrierTransferFeedback
                     var job = _runJob!;
                     token.ThrowIfCancellationRequested();
                     Station.RequireCurrentJob(job);
-                    await MoveToWaitingPositionAsync(token);
+                    if (!_units.MainConveyor || !HasNg)
+                        await MoveToWaitingPositionAsync(token);
                     token.ThrowIfCancellationRequested();
                     var okCount = 0;
                     var ngCount = 0;
@@ -619,7 +654,6 @@ public sealed class InspectionStation : AutoUnit, INgCarrierTransferFeedback
         }
     }
 
-    // Each operation completes its moves before advancing; coordinates do not select a step.
     internal async Task<bool> ExecuteTransferAsync(
         InspectionStationState state,
         CancellationToken cancellationToken)
@@ -642,7 +676,9 @@ public sealed class InspectionStation : AutoUnit, INgCarrierTransferFeedback
                     throw new InvalidOperationException(UiText.Get("Finish the pending NG transfer before picking another carrier."));
                 await SetLiftUpAsync(true, cancellationToken);
                 await SetGripperOpenAsync(true, cancellationToken);
-                await MoveToCarrierAsync(NgTransferDestination.Station, cancellationToken);
+                // Seating already positioned XY before raising S3. Never move over the raised plate.
+                if (!IsAtCarrierPickup || !IsProbeRetracted)
+                    throw new MotionInterlockException(UiText.Get("Check the S3 pickup position and raise the LVDT."));
                 if (!IsSupportReady(NgTransferDestination.Station) || !Station.CarrierPresent)
                     return false;
                 await SetLiftUpAsync(false, cancellationToken);
@@ -717,14 +753,40 @@ public sealed class InspectionStation : AutoUnit, INgCarrierTransferFeedback
         return true;
     }
 
+    public async Task LowerCarrierOntoBeltAsync(bool raiseStopper, CancellationToken cancellationToken)
+    {
+        if (Io.GetOutput(OutputIo.MainConveyorRun) || !Station.CarrierPresent || !IsClear)
+            throw new MotionInterlockException(UiText.Get("Check the stopped conveyor, S3 carrier and raised pickup."));
+        if (raiseStopper)
+        {
+            await Station.SetStopperUpAsync(true, cancellationToken);
+            if (Io.GetOutput(OutputIo.MainConveyorRun) || Station.Stopper != StationCylinderState.Up || !Station.CarrierPresent)
+                throw new MotionInterlockException(UiText.Get("Confirm the conveyor is stopped and the S3 stopper is up before lowering the backup."));
+        }
+        await Station.SetBackupPlateUpAsync(false, cancellationToken);
+    }
+
     public async Task SeatStationAsync(CancellationToken cancellationToken)
     {
-        var position = _settings.CarrierPickupPosition
-            ?? throw new InvalidOperationException(UiText.Get("Record Carrier Pickup (S3) X/Y before raising the inspection backup plate."));
-        // This awaited sequence owns XY until the plate finishes rising.
-        // Do not infer permission to raise the plate from a coordinate comparison.
-        await MoveToAsync(position, cancellationToken: cancellationToken);
+        var forPickup = _units.Inspection && Station.Completed && HasNg;
+        var position = forPickup ? _settings.CarrierPickupPosition : _settings.WaitingPosition;
+        if (position is null)
+            throw new InvalidOperationException(forPickup
+                ? UiText.Get("Record Carrier Pickup (S3) X/Y before raising the inspection backup plate.")
+                : UiText.Get("Record Inspection Waiting X/Y before moving to the inspection waiting position."));
+        if (Io.GetOutput(OutputIo.MainConveyorRun) || !Station.CarrierPresent || !IsClear || Gripper != NgTransferGripperState.Open)
+            throw new MotionInterlockException(UiText.Get("Check the stopped conveyor, S3 carrier and raised pickup."));
+        if (!IsProbeRetracted || !MotionServiceBase.IsReadyAndStopped(_motion))
+            throw new MotionInterlockException(UiText.Get("Stop inspection XY and raise the LVDT before lifting the S3 backup."));
+        if (!IsBackupLowered)
+            await LowerCarrierOntoBeltAsync(raiseStopper: true, cancellationToken);
+        if (!IsAtPosition(position))
+            await MoveToAsync(position, cancellationToken: cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
+        if (Io.GetOutput(OutputIo.MainConveyorRun) || !Station.CarrierPresent || !IsAtPosition(position) || !IsProbeRetracted)
+            throw new MotionInterlockException(forPickup
+                ? UiText.Get("Check the S3 pickup position and raise the LVDT.")
+                : UiText.Get("Check the inspection waiting position and raise the LVDT."));
         await Station.SeatAsync(cancellationToken);
     }
 
@@ -739,6 +801,8 @@ public sealed class InspectionStation : AutoUnit, INgCarrierTransferFeedback
     public Task SetLiftUpAsync(bool up, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        if (!up && !MotionServiceBase.IsReadyAndStopped(_motion))
+            throw new MotionInterlockException(UiText.Get("Stop inspection XY before operating the NG pickup, LVDT or S3 backup"));
         if (up && IsTransferPending && Gripper != NgTransferGripperState.Closed)
             throw new MotionInterlockException(UiText.Get("Confirm the NG gripper is closed before raising the pending transfer."));
         return Io.SetOutputAndWaitAsync(OutputIo.NgCarrierPickupDown, !up, cancellationToken);
@@ -805,10 +869,10 @@ public sealed class InspectionStation : AutoUnit, INgCarrierTransferFeedback
         cancellationToken.ThrowIfCancellationRequested();
         if (!IsProbeRetracted)
             throw new MotionInterlockException(UiText.Get("Raise the inspection probe before XY movement"));
+        if (!IsBackupLowered)
+            throw new MotionInterlockException(UiText.Get("Lower the S3 backup before XY movement"));
         if (!IsRaised)
-        {
-            throw new MotionInterlockException(UiText.Get("NG carrier pickup must be raised before inspection XY movement."));
-        }
+            throw new MotionInterlockException(UiText.Get("Raise the NG pickup and turn off its down output before XY movement"));
         if (_waitingForShuttleDown && _ngConveyor.ShuttleLift != StationCylinderState.Down)
         {
             throw new MotionInterlockException(UiText.Get("Wait for the NG shuttle to finish lowering after carrier release before inspection XY movement."));

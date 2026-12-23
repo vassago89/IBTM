@@ -291,9 +291,14 @@ public sealed class MachineController : INotifyPropertyChanged
         _state.Refresh();
     }
 
+    private static bool IsInspectionXyStopRequired(OutputIo output)
+    {
+        return output is OutputIo.NgCarrierPickupDown or OutputIo.InspectionProbeDown or OutputIo.InspectionBackupPlateUp;
+    }
+
     private void OnOutputChanged(OutputIo output, bool value)
     {
-        if (output == OutputIo.InspectionProbeDown && value)
+        if (value && IsInspectionXyStopRequired(output))
             CheckMotionInterlocks();
     }
 
@@ -322,6 +327,8 @@ public sealed class MachineController : INotifyPropertyChanged
             or InputIo.ShootingHeadDown
             or InputIo.NgCarrierPickupUp
             or InputIo.NgCarrierPickupDown
+            or InputIo.InspectionBackupPlateUp
+            or InputIo.InspectionBackupPlateDown
             or InputIo.InspectionProbeUp
             or InputIo.InspectionProbeDown)
         {
@@ -338,6 +345,8 @@ public sealed class MachineController : INotifyPropertyChanged
                 or InputIo.ShootingHeadDown
                 or InputIo.NgCarrierPickupUp
                 or InputIo.NgCarrierPickupDown
+                or InputIo.InspectionBackupPlateUp
+                or InputIo.InspectionBackupPlateDown
                 or InputIo.InspectionProbeUp
                 or InputIo.InspectionProbeDown)
             _state.Refresh();
@@ -401,10 +410,15 @@ public sealed class MachineController : INotifyPropertyChanged
                 alarm = MachineAlarm.Inspection;
                 interlockDetail = UiText.Get("Raise the inspection probe before XY movement");
             }
+            else if (!_inspectionStation.IsBackupLowered)
+            {
+                alarm = MachineAlarm.Inspection;
+                interlockDetail = UiText.Get("Lower the S3 backup before XY movement");
+            }
             else if (!_inspectionStation.IsRaised)
             {
                 alarm = MachineAlarm.NgCarrierTransfer;
-                interlockDetail = UiText.Format($"Inspection/NG horizontal movement requires the pickup Up. Current lift: {UiText.Get(_inspectionStation.Lift)}.");
+                interlockDetail = UiText.Format($"Inspection XY requires the NG pickup Up and its down output OFF. Current lift: {UiText.Get(_inspectionStation.Lift)}.");
             }
         }
 
@@ -669,7 +683,9 @@ public sealed class MachineController : INotifyPropertyChanged
                     return StartCheckState.Empty;
                 return _pcbSupply.IsHandoffRestartAllowed ? StartCheckState.HandoffReady : StartCheckState.MaterialRemaining;
             case StartArea.Placement:
-                return _io.GetInput(InputIo.PcbPlacementVacuumDetected) ? StartCheckState.MaterialRemaining : StartCheckState.Empty;
+                if (PlacementStartBlock is not null)
+                    return StartCheckState.MaterialRemaining;
+                return _pcbPlacement.PcbSecured ? StartCheckState.PlacementReady : StartCheckState.Empty;
             case StartArea.PickupHead:
                 return !_state.AutomaticRunning && _io.GetInput(InputIo.PickupHeadVacuumDetected)
                     && !_fasteningStation.IsPickupBoltReuseAllowed(
@@ -683,6 +699,8 @@ public sealed class MachineController : INotifyPropertyChanged
                     return StartCheckState.Empty;
                 if (station.Completed)
                     return StartCheckState.Completed;
+                if (area == StartArea.Station1 && _pcbPlacement.PcbSecured && PlacementStartBlock is null)
+                    return StartCheckState.PlacementReady;
                 return station.IsRestartAllowed ? StartCheckState.ReworkReady : StartCheckState.UnfinishedCarrier;
             case StartArea.Station3:
                 if (!_inspectionStation.IsTransferPending && _inspectionStation.Gripper == NgTransferGripperState.Closed)
@@ -692,6 +710,38 @@ public sealed class MachineController : INotifyPropertyChanged
                 return _inspectionStation.Station.Completed ? StartCheckState.Completed : StartCheckState.ReinspectOnStart;
             default:
                 throw new ArgumentOutOfRangeException(nameof(area));
+        }
+    }
+
+    internal string? PlacementStartBlock
+    {
+        get
+        {
+            if (!_io.GetInput(InputIo.PcbPlacementVacuumDetected))
+            {
+                if (_io.GetOutput(OutputIo.PcbPlacementVacuumEjector))
+                    return UiText.Get("Placement: vacuum output ON without suction. Check the PCB and release vacuum.");
+                return _io.GetInput(InputIo.PcbPlacementPcbDetected) && _pcbPlacement.IsIpmSupportEngaged != false
+                    ? UiText.Get("Check the PCB on the Placement IPM support before starting a new handoff.") : null;
+            }
+            if (!_pcbPlacement.PcbSecured)
+                return UiText.Get("Placement: vacuum is ON but the PCB is not detected. Check the grip.");
+            var station = _pcbPlacement.Station;
+            if (!station.CarrierSeated || _pcbPlacement.TargetHeatSink is not { } target
+                || station.Assemblies.Any(item => item.IsPlacementCompleted && !station.IsHeatSinkPresent(item.HeatSink)))
+                return UiText.Get("Check the held PCB and the remaining placement target at S1.");
+            if (_pcbPlacement.Lift != StationCylinderState.Up || _io.GetOutput(OutputIo.PcbPlacementIpmDown)
+                || _pcbPlacement.IsIpmSupportEngaged is null
+                || !MotionServiceBase.IsReadyAndStopped(_pcbPlacement.Motion.Feedback))
+                return UiText.Get("Placement: check lift up, IPM up, support feedback and stopped axes.");
+            if (_pcbSupply.PcbReleased && !_io.GetOutput(OutputIo.PcbSupplyIpmFixerForward))
+                return null;
+            if (_units.PcbSupply && _pcbPlacement.IsAtPlacementY(target)
+                && (_pcbSupply.IsHandoffRestartAllowed || !_io.GetInput(InputIo.PcbSupplyPcbDetected)))
+                return null;
+            if (!_pcbSupply.IsHoldingAtHandoff || !_pcbPlacement.IsHoldingAtReceive)
+                return UiText.Get("Check both handoff positions and grips, or the Placement Y for the first unfinished heat sink.");
+            return null;
         }
     }
 
@@ -944,7 +994,11 @@ public sealed class MachineController : INotifyPropertyChanged
 
                 if (GetStartMaterialBlock(resumeFastening, resumePlacement) != StartBlockReason.None)
                     return;
-                var placementTargets = resumePlacement is null ? null
+                var heldTarget = _units.PcbPlacement && _pcbPlacement.PcbSecured ? _pcbPlacement.TargetHeatSink : null;
+                var supplyHolding = heldTarget is not null && _pcbSupply.PcbSecured;
+                var sharedPcb = supplyHolding && _pcbPlacement.IsHoldingAtReceive;
+                var placementJob = heldTarget is not null ? _pcbPlacement.Station.CurrentJob : resumePlacement;
+                var placementTargets = placementJob is null ? null
                     : Enum.GetValues<HeatSinkSlot>().Where(_pcbPlacement.Station.IsHeatSinkPresent).ToArray();
 
                 if (resumePlacement is not null)
@@ -998,8 +1052,11 @@ public sealed class MachineController : INotifyPropertyChanged
                             return;
                         }
 
-                        if (!_state.AutomaticRunning && resumePlacement is not null
-                            && (!IsPlacementResumeAllowed(resumePlacement)
+                        if (!_state.AutomaticRunning && placementJob is not null
+                            && (!ReferenceEquals(placementJob, _pcbPlacement.Station.CurrentJob)
+                                || !_pcbPlacement.Station.CarrierSeated
+                                || heldTarget is not null && (!_pcbPlacement.PcbSecured || _pcbPlacement.TargetHeatSink != heldTarget)
+                                || resumePlacement is not null && !IsPlacementResumeAllowed(resumePlacement)
                                 || Enum.GetValues<HeatSinkSlot>().Any(target =>
                                     _pcbPlacement.Station.IsHeatSinkPresent(target) != placementTargets!.Contains(target))))
                         {
@@ -1066,7 +1123,7 @@ public sealed class MachineController : INotifyPropertyChanged
 
                 try
                 {
-                    if (resumePlacement is not null)
+                    if (placementJob is not null)
                     {
                         _pcbPlacement.Changed += StopWhenOperationBecomesUnavailable;
                         StopWhenOperationBecomesUnavailable();
@@ -1105,7 +1162,20 @@ public sealed class MachineController : INotifyPropertyChanged
                         await _io.WaitForInputAsync(InputIo.ShootingHeadVacuumDetected, false,
                             operation.Token, requireCurrent: true);
                     }
-                    await RaiseCylindersAsync(operation);
+                    await RaiseCylindersAsync(operation, placementConfirmed: _units.PcbPlacement
+                        && (resumePlacement is not null || _pcbPlacement.Station.Completed));
+
+                    // A stop during pickup lift can leave the S3 backup up under the held carrier.
+                    if (_units.Inspection && _inspectionStation.IsTransferPending && !_inspectionStation.IsBackupLowered)
+                    {
+                        failureAlarm = MachineAlarm.NgCarrierTransfer;
+                        if (!_inspectionStation.IsAtCarrierPickup || !_inspectionStation.IsProbeRetracted)
+                            throw new MotionInterlockException(UiText.Get("Check the S3 pickup position and raise the LVDT."));
+                        if (!_inspectionStation.IsRaised || _inspectionStation.Gripper != NgTransferGripperState.Closed
+                            || _inspectionStation.Station.CarrierPresent || _io.GetOutput(OutputIo.MainConveyorRun))
+                            throw new MotionInterlockException(UiText.Get("To resume NG transfer, confirm pickup up, gripper closed, S3 empty and main conveyor stopped."));
+                        await _inspectionStation.Station.SetBackupPlateUpAsync(false, operation.Token);
+                    }
 
                     if (_units.MainConveyor)
                     {
@@ -1116,14 +1186,44 @@ public sealed class MachineController : INotifyPropertyChanged
                     StopWhenOperationBecomesUnavailable();
                     operation.Token.ThrowIfCancellationRequested();
                     failureAlarm = MachineAlarm.IoCommunication;
-                    if (GetStartMaterialBlock(resumeFastening, resumePlacement) != StartBlockReason.None)
+                    if (GetStartMaterialBlock(resumeFastening, resumePlacement) != StartBlockReason.None
+                        || _units.PcbPlacement && _pcbPlacement.PcbSecured != heldTarget.HasValue)
                         return;
+
+                    if (heldTarget is { } target)
+                    {
+                        if (supplyHolding != _pcbSupply.PcbSecured)
+                            return;
+                        _log?.LogInformation("Resuming placement with held PCB: job={Job}, target={Target}, shared={Shared}.",
+                            placementJob!.Id, target, sharedPcb);
+                        if (sharedPcb)
+                        {
+                            failureAlarm = MachineAlarm.PcbPlacement;
+                            if (!_pcbSupply.IsHoldingAtHandoff || !_pcbPlacement.IsHoldingAtReceive
+                                || _pcbPlacement.IsIpmSupportEngaged is not { } engaged)
+                                return;
+                            if (!engaged)
+                                await _pcbPlacement.SetIpmSupportAsync(true, operation.Token);
+                            failureAlarm = MachineAlarm.PcbSupply;
+                            await _pcbSupply.ReleaseToPlacementAsync(
+                                () => _pcbSupply.IsHoldingAtHandoff && _pcbPlacement.IsHoldingAtReceive
+                                    && _pcbPlacement.IsIpmSupportEngaged == true, operation.Token);
+                        }
+                        failureAlarm = MachineAlarm.PcbPlacement;
+                        if (_pcbSupply.PcbReleased && !_io.GetOutput(OutputIo.PcbSupplyIpmFixerForward))
+                            await _pcbPlacement.LeaveHandoffAsync(target, operation.Token);
+                        else if (sharedPcb || !_units.PcbSupply || !_pcbPlacement.IsAtPlacementY(target))
+                            throw new MotionInterlockException(UiText.Get("Confirm Supply fixer and gripper release before leaving handoff."));
+                        operation.Token.ThrowIfCancellationRequested();
+                        if (GetStartMaterialBlock(resumeFastening, resumePlacement) != StartBlockReason.None)
+                            return;
+                    }
 
                     ConsumeReworkApproval();
                     operation.Token.ThrowIfCancellationRequested();
                     _state.AutomaticRunning = true;
                     using var cycle = CancellationTokenSource.CreateLinkedTokenSource(operation.Token);
-                    await RunAutomaticUnitsAsync(cycle, resumeFastening);
+                    await RunAutomaticUnitsAsync(cycle, resumeFastening, heldTarget, waitForPlacement: supplyHolding && !sharedPcb);
                 }
                 finally
                 {
@@ -1163,7 +1263,8 @@ public sealed class MachineController : INotifyPropertyChanged
     }
 
     private async Task RunAutomaticUnitsAsync(
-        CancellationTokenSource cycle, BackupPlateStation.Job? resumeFastening = null)
+        CancellationTokenSource cycle, BackupPlateStation.Job? resumeFastening, HeatSinkSlot? heldTarget,
+        bool waitForPlacement)
     {
         var runningUnits = new List<Task>();
         AutoUnit[] workUnits = [_conveyor, _pcbSupply, _pcbPlacement,
@@ -1183,6 +1284,13 @@ public sealed class MachineController : INotifyPropertyChanged
             if (_boltFeeder.ShootingEmptyAlarm is { } shootingAlarm)
                 RequestMaintenanceStop(MachineAlarm.ShootingBoltFeeder, shootingAlarm, cycle);
         }
+        void StartSupply()
+        {
+            runningUnits.Add(ObserveAutomaticUnitAsync(
+                MachineAlarm.PcbSupply,
+                _pcbSupply.RunAsync(_pcbPlacement, cycle.Token),
+                cycle));
+        }
         foreach (var unit in workUnits)
         {
             unit.Changed += changed.Set;
@@ -1193,19 +1301,14 @@ public sealed class MachineController : INotifyPropertyChanged
         _boltFeeder.Changed += OnFeederChanged;
         try
         {
-            if (!cycle.IsCancellationRequested && _units.PcbSupply)
-            {
-                runningUnits.Add(ObserveAutomaticUnitAsync(
-                    MachineAlarm.PcbSupply,
-                    _pcbSupply.RunAsync(_pcbPlacement, cycle.Token),
-                    cycle));
-            }
+            if (!cycle.IsCancellationRequested && _units.PcbSupply && !waitForPlacement)
+                StartSupply();
 
             if (!cycle.IsCancellationRequested)
             {
                 runningUnits.Add(ObserveAutomaticUnitAsync(
                     MachineAlarm.PcbPlacement,
-                    _pcbPlacement.RunAsync(cycle.Token),
+                    _pcbPlacement.RunAsync(cycle.Token, heldTarget),
                     cycle));
             }
 
@@ -1268,6 +1371,20 @@ public sealed class MachineController : INotifyPropertyChanged
 
             while (!cycle.IsCancellationRequested)
             {
+                if (waitForPlacement)
+                {
+                    if (!_pcbSupply.IsHandoffRestartAllowed)
+                    {
+                        _state.SetError(MachineAlarm.PcbSupply, new MotionInterlockException(
+                            UiText.Get("Check the Supply gripper, rotation and stopped axes before resuming PCB handoff.")));
+                        break;
+                    }
+                    if (_pcbPlacement.Station.Assemblies.Any(item => item.HeatSink == heldTarget && item.IsPlacementCompleted))
+                    {
+                        waitForPlacement = false;
+                        StartSupply();
+                    }
+                }
                 // Existing sequence boundaries exclude startup, travel and cleanup between axis moves.
                 if (_state.PendingStop is not null && workUnits.All(unit => !unit.IsRunning || unit.Step is
                     PcbSupplyState.WaitingForCarrier or PcbSupplyState.WaitingForCarrierExit or PcbSupplyState.HandingOff
@@ -1275,7 +1392,7 @@ public sealed class MachineController : INotifyPropertyChanged
                     or BoltFasteningState.Waiting or BoltFasteningState.Disabled
                     or InspectionStationState.Waiting or InspectionStationState.WaitingForConveyor
                     or InspectionStationState.WaitingForDestination or InspectionStationState.WaitingForShuttleDown
-                    or InspectionStationState.Disabled
+                    or InspectionStationState.WaitingForBackupDown or InspectionStationState.Disabled
                     or MainConveyorState.WaitingForFrontCarrier or MainConveyorState.WaitingForRearEquipment
                     or MainConveyorState.WaitingForBoltFastening or MainConveyorState.WaitingForPcbPlacement
                     or MainConveyorState.WaitingForInspectionClear or MainConveyorState.WaitingForInspection
@@ -1451,6 +1568,9 @@ public sealed class MachineController : INotifyPropertyChanged
             && (group == MotionGroup.InspectionGantry || group is null && _units.Inspection)
             && !_inspectionStation.IsRaised)
             return HomeBlockReason.NgPickupNotRaised;
+        if ((group == MotionGroup.InspectionGantry || group is null && _units.Inspection)
+            && !_inspectionStation.IsBackupLowered)
+            return HomeBlockReason.InspectionBackupNotLowered;
         return HomeBlockReason.None;
     }
 
@@ -1554,7 +1674,7 @@ public sealed class MachineController : INotifyPropertyChanged
     }
 
     private async Task RaiseCylindersAsync(
-        OperationCancellation.Operation operation, MotionGroup? group = null)
+        OperationCancellation.Operation operation, MotionGroup? group = null, bool placementConfirmed = false)
     {
         async Task ObserveRaiseAsync(Task raising, MachineAlarm alarm)
         {
@@ -1580,12 +1700,16 @@ public sealed class MachineController : INotifyPropertyChanged
         if (group is MotionGroup.PcbSupply or MotionGroup.PcbPlacementHandler
             || group is null && PcbHandlersEnabled)
         {
-            // Nearby material may still need support. Presence conservatively inhibits IPM lifting;
-            // it does not establish PCB grip or advance the automatic sequence.
+            // An operator-confirmed placement can still be visible under the lowered head.
             var pcbDetected = _io.GetInput(InputIo.PcbPlacementPcbDetected);
+            var raiseIpmFirst = placementConfirmed && _io.GetOutput(OutputIo.PcbPlacementIpmDown)
+                && !_io.GetOutput(OutputIo.PcbPlacementVacuumEjector) && !_io.GetInput(InputIo.PcbPlacementVacuumDetected);
+            if (raiseIpmFirst)
+                await ObserveRaiseAsync(
+                    _pcbPlacement.SetIpmDownAsync(false, operation.Token), MachineAlarm.PcbPlacement);
             await ObserveRaiseAsync(
                 _pcbPlacement.SetLiftDownAsync(false, operation.Token), MachineAlarm.PcbPlacement);
-            if (!pcbDetected && !_io.GetInput(InputIo.PcbPlacementPcbDetected))
+            if (!raiseIpmFirst && !pcbDetected && !_io.GetInput(InputIo.PcbPlacementPcbDetected))
                 await ObserveRaiseAsync(
                     _pcbPlacement.SetIpmDownAsync(false, operation.Token), MachineAlarm.PcbPlacement);
         }
@@ -1941,24 +2065,27 @@ public sealed class MachineController : INotifyPropertyChanged
 
     }
 
-    public bool IsResetAllowed => IsResetAllowedFor(_state.IsRunning);
+    public bool IsResetAllowed => IsResetAllowedFor(_state.IsRunning, out _);
 
     public bool IsResetting => !_resetTask.IsCompleted;
 
-    private bool IsResetAllowedFor(bool running)
+    private bool IsResetAllowedFor(bool running, out bool recoverMachine)
     {
+        recoverMachine = false;
         if (_operations.IsShuttingDown || _feedback.Failure is not null || running)
             return false;
-        if (_state.Alarm == MachineAlarm.IoCommunication)
-            return true;
-        if (!_state.SafetyReady || !(_state.ManualMode || _state.DoorInterlockReady))
+        if (_state.Alarm != MachineAlarm.IoCommunication
+            && (!_state.SafetyReady || !(_state.ManualMode || _state.DoorInterlockReady)))
             return false;
-        // Hardware recovery admission, not permission to acknowledge the buzzer.
-        // A failed feedback scan must leave recovery usable without another native read.
-        if (_state.IsError || _feedback.ReadError is not null)
-            return true;
-        var motion = _state.FeedbackReadiness;
-        return motion.Faulted || !motion.ServosOn || !_state.ServoMainContactorOn;
+
+        // A controller alarm can remain active without a machine alarm.
+        recoverMachine = _state.IsError || _feedback.ReadError is not null;
+        if (!recoverMachine)
+        {
+            var motion = _state.FeedbackReadiness;
+            recoverMachine = motion.Faulted || !motion.ServosOn || !_state.ServoMainContactorOn;
+        }
+        return recoverMachine || _units.BoltFastening;
     }
 
     public async Task ResetAsync()
@@ -2011,17 +2138,13 @@ public sealed class MachineController : INotifyPropertyChanged
             return;
         // Button availability uses acquired feedback; RESET must recheck the run outputs.
         // Disconnected I/O is initialized below without trying to read it first.
-        if (!IsResetAllowedFor(_state.IsRunningFor(includeOperations: false)))
+        if (!IsResetAllowedFor(_state.IsRunningFor(includeOperations: false), out var recoverMachine))
         {
             _log?.LogInformation("Machine RESET: hardware recovery conditions are not satisfied after the stop check.");
             return;
         }
         operation.Token.ThrowIfCancellationRequested();
-        _log?.LogInformation("Machine RESET started.");
-        await InitializeIoAsync(operation.Token);
-        operation.Token.ThrowIfCancellationRequested();
-        if (!_state.SafetyReady || !_state.ManualMode && !_state.DoorInterlockReady)
-            return;
+        _log?.LogInformation("Machine RESET started. Full recovery={FullRecovery}.", recoverMachine);
 
         var alarm = MachineAlarm.None;
         var failures = new List<Exception>();
@@ -2036,44 +2159,50 @@ public sealed class MachineController : INotifyPropertyChanged
             failures.Add(exception);
         }
 
-        foreach (var group in Enum.GetValues<MotionGroup>())
+        if (recoverMachine)
         {
+            await InitializeIoAsync(operation.Token);
             operation.Token.ThrowIfCancellationRequested();
-            if (!_units.IsMotionEnabled(group))
-            {
-                continue;
-            }
+            if (!_state.SafetyReady || !_state.ManualMode && !_state.DoorInterlockReady)
+                return;
 
-            try
+            foreach (var group in Enum.GetValues<MotionGroup>())
             {
-                var motion = _motions[group];
-                motion.Initialize();
                 operation.Token.ThrowIfCancellationRequested();
-                await motion.ResetAsync(operation.Token);
-                foreach (var axis in motion.Axes)
+                if (!_units.IsMotionEnabled(group))
+                    continue;
+
+                try
                 {
+                    var motion = _motions[group];
+                    motion.Initialize();
                     operation.Token.ThrowIfCancellationRequested();
-                    motion.SetServo(axis, true);
+                    await motion.ResetAsync(operation.Token);
+                    foreach (var axis in motion.Axes)
+                    {
+                        operation.Token.ThrowIfCancellationRequested();
+                        motion.SetServo(axis, true);
+                    }
+                }
+                catch (Exception exception) when (
+                    exception is not OperationCanceledException || !operation.Token.IsCancellationRequested)
+                {
+                    RecordFailure(MachineAlarm.MotionUnavailable, group.ToString(), exception);
                 }
             }
-            catch (Exception exception) when (
-                exception is not OperationCanceledException || !operation.Token.IsCancellationRequested)
-            {
-                RecordFailure(MachineAlarm.MotionUnavailable, group.ToString(), exception);
-            }
-        }
 
-        operation.Token.ThrowIfCancellationRequested();
-        if (_units.Inspection)
-        {
-            try
+            operation.Token.ThrowIfCancellationRequested();
+            if (_units.Inspection)
             {
-                await _inspectionStation.InitializeVisionAsync(operation.Token);
-            }
-            catch (Exception exception) when (
-                exception is not OperationCanceledException || !operation.Token.IsCancellationRequested)
-            {
-                RecordFailure(MachineAlarm.Inspection, "Vision / lighting", exception);
+                try
+                {
+                    await _inspectionStation.InitializeVisionAsync(operation.Token);
+                }
+                catch (Exception exception) when (
+                    exception is not OperationCanceledException || !operation.Token.IsCancellationRequested)
+                {
+                    RecordFailure(MachineAlarm.Inspection, "Vision / lighting", exception);
+                }
             }
         }
 
@@ -2092,18 +2221,21 @@ public sealed class MachineController : INotifyPropertyChanged
         }
 
         operation.Token.ThrowIfCancellationRequested();
-        try
+        if (recoverMachine)
         {
-            var motion = _feedback.ReadLiveReadiness();
-            operation.Token.ThrowIfCancellationRequested();
-            if (motion.Faulted || !motion.ServosOn)
-                throw new InvalidOperationException(
-                    UiText.Format($"Motion reset is not confirmed by hardware feedback: faulted={motion.Faulted}, servosOn={motion.ServosOn}."));
-        }
-        catch (Exception exception) when (
-            exception is not OperationCanceledException || !operation.Token.IsCancellationRequested)
-        {
-            RecordFailure(MachineAlarm.MotionUnavailable, "Motion feedback", exception);
+            try
+            {
+                var motion = _feedback.ReadLiveReadiness();
+                operation.Token.ThrowIfCancellationRequested();
+                if (motion.Faulted || !motion.ServosOn)
+                    throw new InvalidOperationException(
+                        UiText.Format($"Motion reset is not confirmed by hardware feedback: faulted={motion.Faulted}, servosOn={motion.ServosOn}."));
+            }
+            catch (Exception exception) when (
+                exception is not OperationCanceledException || !operation.Token.IsCancellationRequested)
+            {
+                RecordFailure(MachineAlarm.MotionUnavailable, "Motion feedback", exception);
+            }
         }
         if (failures.Count > 0)
         {
@@ -2111,7 +2243,8 @@ public sealed class MachineController : INotifyPropertyChanged
             return;
         }
 
-        _state.ClearError();
+        if (recoverMachine)
+            _state.ClearError();
         _state.Refresh();
         _log?.LogInformation("Machine RESET completed.");
     }
@@ -2204,7 +2337,7 @@ public sealed class MachineController : INotifyPropertyChanged
 
             var value = !_io.GetOutput(signal);
             operation.Token.ThrowIfCancellationRequested();
-            if (signal == OutputIo.InspectionProbeDown && value
+            if (value && IsInspectionXyStopRequired(signal)
                 && !MotionServiceBase.IsReadyAndStopped(_motions[MotionGroup.InspectionGantry]))
                 return OutputBlockReason.InspectionXyNotStopped;
             _io.SetOutput(signal, value);
@@ -2418,6 +2551,8 @@ public sealed class MachineController : INotifyPropertyChanged
             if (groups.Contains(MotionGroup.InspectionGantry) && (_inspectionStation.IsTransferPending
                 || _inspectionStation.Gripper != NgTransferGripperState.Open))
                 return UiText.Get("Finish or release the NG carrier transfer and confirm the gripper is open before standby.");
+            if (groups.Contains(MotionGroup.InspectionGantry) && !_inspectionStation.IsBackupLowered)
+                return UiText.Get("Lower the S3 backup before XY movement");
             return null;
         }
         try
@@ -2709,13 +2844,11 @@ public sealed class MachineController : INotifyPropertyChanged
     {
         if (!IsTeachingOutputSupported(output.Signal) || !_state.SetupEnabled)
             return false;
-        return output.Signal switch
-        {
-            OutputIo.PcbSupplyRotate => IsSetupMotionReady(MotionGroup.PcbSupply, live: false) && _pcbSupply.IsTeachingRotationAllowed,
-            OutputIo.InspectionProbeDown => output.IsOn == true || output.IsOn == false
-                && _state.GetMotionStatus(MotionGroup.InspectionGantry).Axes.Values.All(axis => MotionServiceBase.IsReadyAndStopped(axis.State)),
-            _ => true,
-        };
+        if (IsInspectionXyStopRequired(output.Signal))
+            return output.IsOn == true || output.IsOn == false
+                && _state.GetMotionStatus(MotionGroup.InspectionGantry).Axes.Values.All(axis => MotionServiceBase.IsReadyAndStopped(axis.State));
+        return output.Signal != OutputIo.PcbSupplyRotate
+            || IsSetupMotionReady(MotionGroup.PcbSupply, live: false) && _pcbSupply.IsTeachingRotationAllowed;
     }
 
     internal async Task SetTeachingOutputAsync(
@@ -2783,14 +2916,14 @@ public sealed class MachineController : INotifyPropertyChanged
                 case OutputIo.NgShuttleDown:
                     await _ngConveyor.SetShuttleDownAsync(value, operation.Token);
                     break;
-                case OutputIo.InspectionProbeDown:
+                case OutputIo.InspectionProbeDown or OutputIo.InspectionBackupPlateUp:
                     if (value && !MotionServiceBase.IsReadyAndStopped(_motions[MotionGroup.InspectionGantry]))
-                        throw new MotionInterlockException(UiText.Get("Stop inspection XY before lowering the LVDT"));
+                        throw new MotionInterlockException(UiText.Get("Stop inspection XY before operating the NG pickup, LVDT or S3 backup"));
                     await _io.SetOutputAndWaitAsync(output.Signal, value, operation.Token);
                     break;
                 case OutputIo.PcbSupplyGripperClosed
                     or OutputIo.PickupTableDown or OutputIo.PcbPlacementBackupPlateUp
-                    or OutputIo.InspectionBackupPlateUp or OutputIo.PcbPlacementStopperUp or OutputIo.BoltFasteningStopperUp
+                    or OutputIo.PcbPlacementStopperUp or OutputIo.BoltFasteningStopperUp
                     or OutputIo.InspectionStopperUp:
                     await _io.SetOutputAndWaitAsync(output.Signal, value, operation.Token);
                     break;

@@ -501,7 +501,7 @@ public sealed class PcbTransferTests
         supplyMotion.Initialize();
         placementMotion.Initialize();
         await Task.WhenAll(HomeAsync(supplyMotion, 2_000), HomeAsync(placementMotion, 2_000));
-        io.SetInputs((InputIo.PcbSupplyRotated, true), (InputIo.PcbSupplyUnrotated, false));
+        await ((IIoService)io).SetOutputAndWaitAsync(OutputIo.PcbSupplyRotate, true);
         supply.StepChanged += () =>
         {
             if (supply.Step is PcbSupplyState.PickingPcb)
@@ -553,6 +553,24 @@ public sealed class PcbTransferTests
         Assert.False(travelledAtWrongZ);
         Assert.Equal(supplySettings.TravelZ, stoppedPosition.Z);
         Assert.True(supply.PcbSecured);
+
+        Assert.True(supply.IsHandoffRestartAllowed);
+        using var restart = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+        var run = supply.RunAsync(placement, restart.Token);
+        try
+        {
+            await WaitUntilAsync(() => supply.Handoff == PcbSupplyHandoff.Holding);
+            Assert.True(unrotatedAtHandoff);
+            Assert.False(rotationChangedDuringTravel);
+            Assert.False(travelledAtWrongZ);
+            Assert.True(io.GetOutput(OutputIo.PcbSupplyGripperClosed));
+            Assert.True(io.GetOutput(OutputIo.PcbSupplyIpmFixerForward));
+        }
+        finally
+        {
+            restart.Cancel();
+            await run;
+        }
     }
 
     private static PcbPlacer CreatePlacer(

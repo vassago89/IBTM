@@ -251,6 +251,9 @@ public partial class OperationViewModel : ObservableObject
         recipes.Changed += OnRecipeChanged;
         signals.Outputs[OutputIo.MainConveyorRun].PropertyChanged += OnConveyorOutputChanged;
         signals.Outputs[OutputIo.NgConveyorRun].PropertyChanged += OnConveyorOutputChanged;
+        signals.Outputs[OutputIo.PcbPlacementIpmDown].PropertyChanged += OnPlacementStartOutputChanged;
+        signals.Outputs[OutputIo.PcbPlacementVacuumEjector].PropertyChanged += OnPlacementStartOutputChanged;
+        signals.Outputs[OutputIo.PcbSupplyIpmFixerForward].PropertyChanged += OnPlacementStartOutputChanged;
         SelectedStartArea = StartArea.Station1;
     }
 
@@ -921,13 +924,25 @@ public partial class OperationViewModel : ObservableObject
             {
                 switch (check)
                 {
-                    case StartCheckState.MaterialRemaining:
-                        messages.Add(new(UiText.Get(area switch
+                    case StartCheckState.MaterialRemaining when area == StartArea.Supply:
+                        if (Supply.Gripper == PcbSupplyCylinderState.Between)
+                            messages.Add(new(UiText.Get("Supply: check the gripper open and closed sensors. Exactly one must be ON."), area));
+                        if (Supply.Rotation == PcbSupplyRotationState.Between)
+                            messages.Add(new(UiText.Get("Supply: check the rotated and unrotated sensors. Exactly one must be ON."), area));
+                        foreach (var (axis, status) in Supply.Motion.Axes)
                         {
-                            StartArea.Supply => "Supply: support the PCB and release the fixer and gripper",
-                            StartArea.PickupHead => "S2: hold the bolt and switch off the pickup head vacuum pump",
-                            _ => "Placement: support the PCB and release vacuum",
-                        }), area));
+                            if (!MotionServiceBase.IsReadyAndStopped(status.State))
+                                messages.Add(new(UiText.Format($"Supply: {axis} axis · {UiText.Get(status.Condition)}"), area));
+                        }
+                        if (!messages.Any(message => message.Area == area))
+                            messages.Add(new(UiText.Get("Check the Supply gripper, rotation and stopped axes before resuming PCB handoff."), area));
+                        break;
+                    case StartCheckState.MaterialRemaining when area == StartArea.Placement:
+                        if (Machine.PlacementStartBlock is { } placementBlock)
+                            messages.Add(new(placementBlock, area));
+                        break;
+                    case StartCheckState.MaterialRemaining when area == StartArea.PickupHead:
+                        messages.Add(new(UiText.Get("S2: hold the bolt and switch off the pickup head vacuum pump"), area));
                         break;
                     case StartCheckState.NgGripperCheckRequired:
                         messages.Add(new(UiText.Get("S3: support the carrier and open the gripper"), area));
@@ -1149,6 +1164,8 @@ public partial class OperationViewModel : ObservableObject
 
         if (e.PropertyName == nameof(MotionStatus.Position))
         {
+            if (State.Available && !State.IsRunning && Placement.PcbSecured)
+                OnPcbPlacementChanged();
             OnPropertyChanged(nameof(Supply));
             OnPropertyChanged(nameof(SupplyPositionKnown));
             OnPropertyChanged(nameof(PcbSupplyMapPosition));
@@ -1165,6 +1182,8 @@ public partial class OperationViewModel : ObservableObject
 
         if (e.PropertyName == nameof(MotionStatus.Position))
         {
+            if (State.Available && !State.IsRunning && Placement.PcbSecured)
+                OnPcbPlacementChanged();
             OnPropertyChanged(nameof(PlacementPositionKnown));
             OnPropertyChanged(nameof(PcbPlacementMapPosition));
         }
@@ -1262,6 +1281,12 @@ public partial class OperationViewModel : ObservableObject
         OnPropertyChanged(nameof(StartBlockMessages));
     }
 
+    private void OnPlacementStartOutputChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(IoOutputStatus.IsOn))
+            OnPcbPlacementChanged();
+    }
+
     private void OnConveyorOutputChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName != nameof(IoOutputStatus.IsOn))
@@ -1302,6 +1327,8 @@ public partial class OperationViewModel : ObservableObject
     private void OnPcbSupplyChanged()
     {
         NotifyStartReviewChanged();
+        if (SelectedStartArea is StartArea.Placement or StartArea.Station1)
+            OnPropertyChanged(nameof(StartMaterialState));
         if (SelectedStartArea == StartArea.Supply)
         {
             OnPropertyChanged(nameof(StartMaterialState));

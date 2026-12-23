@@ -286,6 +286,11 @@ public sealed class NgConveyorTests
     {
         var system = CreateSystem();
         var pickup = system.Pickup;
+        await Assert.ThrowsAsync<MotionInterlockException>(() => pickup.SetLiftUpAsync(false));
+        Assert.False(system.Io.GetOutput(OutputIo.NgCarrierPickupDown));
+        var motion = (IXyMotion)pickup.Motion.Feedback;
+        motion.Initialize();
+        Assert.True(await motion.HomeHorizontalAsync(1_000));
 
         await pickup.SetLiftUpAsync(false);
         Assert.True(system.Io.GetOutput(OutputIo.NgCarrierPickupDown));

@@ -128,6 +128,13 @@
                     </MultiDataTrigger.Conditions>
                     <Setter Property="Visibility" Value="Visible"/>
                 </MultiDataTrigger>
+                <MultiDataTrigger>
+                    <MultiDataTrigger.Conditions>
+                        <Condition Binding="{Binding SelectedStartArea}" Value="{x:Static app:StartArea.Station1}"/>
+                        <Condition Binding="{Binding StartMaterialState}" Value="{x:Static app:StartCheckState.PlacementReady}"/>
+                    </MultiDataTrigger.Conditions>
+                    <Setter Property="Visibility" Value="Visible"/>
+                </MultiDataTrigger>
             </Style.Triggers>
         </Style>
     </Window.Resources>
@@ -441,8 +448,29 @@
                                 <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                                 <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                                     <StackPanel>
-                                        <TextBlock x:Name="SelectedMaterialState" Text="{Binding StartMaterialState, Converter={StaticResource UiTextConverter}}" Margin="0,0,0,8"
-                                            Foreground="{StaticResource TextSecondaryBrush}"/>
+                                        <TextBlock x:Name="SelectedMaterialState" Margin="0,0,0,8" Foreground="{StaticResource TextSecondaryBrush}">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="Text" Value="{Binding StartMaterialState, Converter={StaticResource UiTextConverter}}"/>
+                                                    <Style.Triggers>
+                                                        <MultiDataTrigger>
+                                                            <MultiDataTrigger.Conditions>
+                                                                <Condition Binding="{Binding SelectedStartArea}" Value="{x:Static app:StartArea.Supply}"/>
+                                                                <Condition Binding="{Binding StartMaterialState}" Value="{x:Static app:StartCheckState.MaterialRemaining}"/>
+                                                            </MultiDataTrigger.Conditions>
+                                                            <Setter Property="Text" Value="{ui:Text 'Check PCB handoff conditions'}"/>
+                                                        </MultiDataTrigger>
+                                                        <MultiDataTrigger>
+                                                            <MultiDataTrigger.Conditions>
+                                                                <Condition Binding="{Binding SelectedStartArea}" Value="{x:Static app:StartArea.Placement}"/>
+                                                                <Condition Binding="{Binding StartMaterialState}" Value="{x:Static app:StartCheckState.MaterialRemaining}"/>
+                                                            </MultiDataTrigger.Conditions>
+                                                            <Setter Property="Text" Value="{ui:Text 'Check placement conditions'}"/>
+                                                        </MultiDataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
                                         <StackPanel Style="{StaticResource FasteningReview}" Margin="0,0,0,4">
                                             <TextBlock Text="{Binding RemainingFasteningCount, StringFormat={ui:Text 'Remaining bolts: {0}'}}" Foreground="{StaticResource AccentAmberBrush}" FontWeight="SemiBold"/>
                                             <ItemsControl ItemsSource="{Binding FasteningResumeBolts}">
