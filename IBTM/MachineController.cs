@@ -2487,7 +2487,8 @@ public sealed class MachineController : INotifyPropertyChanged
                 }
 
                 outputStarted = true;
-                if (!_io.GetOutput(signal))
+                // NG checks its RUN output after the speed and direction delay.
+                if (signal == OutputIo.MainConveyorRun && !_io.GetOutput(signal))
                     operation.Cancel();
             }
             catch (OperationCanceledException) when (operation.IsCancellationRequested)

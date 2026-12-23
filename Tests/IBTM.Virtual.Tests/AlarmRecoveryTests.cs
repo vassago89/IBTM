@@ -499,7 +499,7 @@ public sealed class AlarmRecoveryTests
             var outputRow = new OutputSignalRow(signals.Outputs[output], machine);
 
             var run = manualRow.RunCommand.ExecuteAsync(null);
-            Assert.True(io.GetOutput(output));
+            await VirtualTestSupport.WaitForOutputAsync(io, output, true);
             outputRow.ToggleCommand.Execute(null);
             await run.WaitAsync(TimeSpan.FromSeconds(2));
             Assert.False(io.GetOutput(output));
@@ -513,7 +513,7 @@ public sealed class AlarmRecoveryTests
             Assert.True(await VirtualTestSupport.WaitUntilAsync(() => !state.IsRunning, TimeSpan.FromSeconds(2)));
 
             var ownedRun = manualRow.RunCommand.ExecuteAsync(null);
-            Assert.True(io.GetOutput(output));
+            await VirtualTestSupport.WaitForOutputAsync(io, output, true);
             await manual.ShutdownAsync(); // Application shutdown still stops owned runs.
             await ownedRun.WaitAsync(TimeSpan.FromSeconds(2));
             Assert.False(io.GetOutput(output));
@@ -573,7 +573,7 @@ public sealed class AlarmRecoveryTests
             }
 
             var active = row.RunCommand.ExecuteAsync(null);
-            Assert.True(io.GetOutput(OutputIo.NgConveyorRun));
+            await VirtualTestSupport.WaitForOutputAsync(io, OutputIo.NgConveyorRun, true);
             // Removing occupancy admission does not remove the MANUAL-only gate.
             io.SetInput(InputIo.AutoMode, false);
             await active.WaitAsync(TimeSpan.FromSeconds(2));

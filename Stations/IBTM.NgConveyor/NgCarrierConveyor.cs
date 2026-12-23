@@ -8,6 +8,7 @@ namespace IBTM.NgConveyor;
 
 public sealed class NgCarrierConveyor : AutoUnit
 {
+    private const int MotorStartDelayMilliseconds = 100;
     private readonly NgConveyorSettings _settings;
     private INgCarrierTransferFeedback? _transfer;
     private readonly UnitSettings _units;
@@ -228,19 +229,8 @@ public sealed class NgCarrierConveyor : AutoUnit
                         {
                             var duration = TimeSpan.FromSeconds(_settings.EjectRunSeconds);
                             await Io.SetOutputAndWaitAsync(OutputIo.NgConveyorStopperUp, false, cancellationToken);
-                            using var arrival = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-                            var atPosition1 = Io.WaitForInputAsync(InputIo.NgConveyorPosition1Occupied, true, arrival.Token);
-                            try
-                            {
-                                StartConveyor(cancellationToken);
-                                await atPosition1;
-                                await Task.Delay(duration, cancellationToken);
-                            }
-                            finally
-                            {
-                                arrival.Cancel();
-                                await atPosition1.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
-                            }
+                            await RunToSensorAsync(InputIo.NgConveyorPosition1Occupied, cancellationToken);
+                            await Task.Delay(duration, cancellationToken);
                             StopMotor();
                         }
                         // Keep the stopper down until the operator confirms carrier removal.
@@ -396,8 +386,11 @@ public sealed class NgCarrierConveyor : AutoUnit
         try
         {
             StopMotor();
-            StartConveyor(cancellationToken);
-            await Task.Delay(Timeout.Infinite, cancellationToken).ConfigureAwait(false);
+            await PrepareMotorAsync(cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+            Io.SetOutput(OutputIo.NgConveyorRun, true);
+            if (Io.GetOutput(OutputIo.NgConveyorRun))
+                await Task.Delay(Timeout.Infinite, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception exception)
         {
@@ -441,13 +434,9 @@ public sealed class NgCarrierConveyor : AutoUnit
             return;
 
         using var motor = new ConveyorRun(Io, OutputIo.NgConveyorRun, OutputIo.NgConveyorNormalSpeed, cancellationToken);
-        using var arrival = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        // Register before starting so a brief arrival signal is not missed.
-        var arrived = Io.WaitForInputAsync(destination, true, arrival.Token);
         try
         {
-            StartConveyor(cancellationToken);
-            await arrived;
+            await RunToSensorAsync(destination, cancellationToken);
             await Task.Delay(TimeSpan.FromSeconds(_settings.CarrierStopDelaySeconds), cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
             // An arrival pulse must not lead to another move after the timed stop.
@@ -458,6 +447,23 @@ public sealed class NgCarrierConveyor : AutoUnit
         catch (Exception exception)
         {
             motor.Failure = exception;
+        }
+    }
+
+    private async Task RunToSensorAsync(InputIo destination, CancellationToken cancellationToken)
+    {
+        await PrepareMotorAsync(cancellationToken);
+        // Arm the full arrival timeout immediately before RUN so a brief sensor pulse is retained.
+        using var arrival = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var arrived = Io.WaitForInputAsync(destination, true, arrival.Token);
+        try
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            Io.SetOutput(OutputIo.NgConveyorRun, true);
+            await arrived;
+        }
+        finally
+        {
             // A failed start can leave the arrival wait subscribed.
             arrival.Cancel();
             await arrived.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
@@ -470,13 +476,12 @@ public sealed class NgCarrierConveyor : AutoUnit
         Io.SetOutput(OutputIo.NgConveyorNormalSpeed, false);
     }
 
-    private void StartConveyor(CancellationToken cancellationToken)
+    private async Task PrepareMotorAsync(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         Io.SetOutput(OutputIo.NgConveyorNormalSpeed, true);
         cancellationToken.ThrowIfCancellationRequested();
         Io.SetOutput(OutputIo.NgConveyorReverse, false);
-        cancellationToken.ThrowIfCancellationRequested();
-        Io.SetOutput(OutputIo.NgConveyorRun, true);
+        await Task.Delay(MotorStartDelayMilliseconds, cancellationToken);
     }
 }

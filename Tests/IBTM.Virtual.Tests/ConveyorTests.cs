@@ -2381,7 +2381,7 @@ public sealed class ConveyorTests
                 var run = motor == OutputIo.MainConveyorRun
                     ? services.GetRequiredService<MainConveyor>().RunMotorAsync(stop.Token)
                     : services.GetRequiredService<IBTM.NgConveyor.NgCarrierConveyor>().RunMotorAsync(stop.Token);
-                Assert.True(io.GetOutput(motor));
+                await WaitForOutputAsync(io, motor, true);
                 Assert.True(io.GetOutput(speed));
                 stop.Cancel();
                 Assert.False(io.GetOutput(motor));

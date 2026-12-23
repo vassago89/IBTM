@@ -633,7 +633,7 @@ public sealed class NgConveyorTests
         var system = CreateSystem();
         using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(3));
         var run = system.Conveyor.RunMotorAsync(stop.Token);
-        Assert.True(system.Io.GetOutput(OutputIo.NgConveyorRun));
+        await WaitForOutputAsync(system.Io, OutputIo.NgConveyorRun, true);
 
         system.Conveyor.Stop();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run.WaitAsync(TimeSpan.FromSeconds(1)));
@@ -656,7 +656,7 @@ public sealed class NgConveyorTests
             started |= output == OutputIo.NgConveyorRun && value;
             if (output == OutputIo.NgConveyorReverse && !value)
             {
-                stop.Cancel();
+                stop.CancelAfter(25);
             }
         };
 

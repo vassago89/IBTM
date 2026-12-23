@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -1073,10 +1074,16 @@ public sealed class IoStartupTests
             (InputIo.NgConveyorStopperUp, true), (InputIo.NgConveyorStopperDown, false),
             (InputIo.NgConveyorPosition2Occupied, true));
         var writes = new List<(OutputIo, bool)>();
+        long directionSetAt = 0;
+        TimeSpan startDelay = default;
         io.BeforeOutputWrite = (output, on) =>
         {
             if (output is OutputIo.NgConveyorRun or OutputIo.NgConveyorNormalSpeed or OutputIo.NgConveyorReverse)
                 writes.Add((output, on));
+            if (output == OutputIo.NgConveyorReverse && !on)
+                directionSetAt = Stopwatch.GetTimestamp();
+            if (output == OutputIo.NgConveyorRun && on)
+                startDelay = Stopwatch.GetElapsedTime(directionSetAt);
         };
         using var stop = new CancellationTokenSource();
         var run = manual ? conveyor.RunMotorAsync(stop.Token) : conveyor.RunAsync(stop.Token);
@@ -1091,6 +1098,7 @@ public sealed class IoStartupTests
                 (OutputIo.NgConveyorReverse, false),
                 (OutputIo.NgConveyorRun, true),
             }, writes);
+            Assert.True(startDelay >= TimeSpan.FromMilliseconds(90), $"NG start delay: {startDelay.TotalMilliseconds:F1} ms");
         }
         finally
         {
@@ -1122,7 +1130,7 @@ public sealed class IoStartupTests
         var speedFailure = new IOException("First normal-speed OFF failed.");
         var stopAttempts = 0;
         var speedAttempts = 0;
-        Assert.True(io.GetOutput(motor));
+        await WaitUntilAsync(() => io.GetOutput(motor));
         Assert.True(io.GetOutput(speed));
         io.SetOutput(handshake, true);
         io.BeforeOutputWrite = (output, on) =>
