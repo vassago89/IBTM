@@ -245,7 +245,8 @@ public sealed class AdcBoltHeadTests
         }, dryRunMilliseconds: 500);
         try
         {
-            Assert.True(io.GetOutput(OutputIo.PickupBoltStart));
+            Assert.True(await VirtualTestSupport.WaitUntilAsync(
+                () => io.GetOutput(OutputIo.PickupBoltStart), TimeSpan.FromSeconds(2)));
             oldReply.SetResult();
             await oldPublished.Task.WaitAsync(TimeSpan.FromSeconds(2));
             Assert.True(await VirtualTestSupport.WaitUntilAsync(() => bus.StatusReads > reads + 1, TimeSpan.FromSeconds(2)));
@@ -303,7 +304,8 @@ public sealed class AdcBoltHeadTests
         }, dryRunMilliseconds);
         try
         {
-            Assert.True(await VirtualTestSupport.WaitUntilAsync(() => bus.StatusReads >= reads + 3, TimeSpan.FromSeconds(2)));
+            Assert.True(await VirtualTestSupport.WaitUntilAsync(
+                () => io.GetOutput(start) && bus.StatusReads >= reads + 3, TimeSpan.FromSeconds(2)));
             Assert.True(io.GetOutput(start));
             Assert.False(io.GetOutput(down));
             bus.StatusRejection = null;
@@ -1010,6 +1012,44 @@ public sealed class AdcBoltHeadTests
         Assert.False(next.IsCompleted);
         Assert.Equal((ushort)2, (await next).Controller!.EventCount);
         Assert.Equal(1, bus.ResultReads);
+        Assert.False(io.GetOutput(OutputIo.PickupBoltStart));
+    }
+
+    [Theory]
+    [InlineData(FasteningHead.Pickup, BoltFasteningStage.Preliminary)]
+    [InlineData(FasteningHead.Pickup, BoltFasteningStage.Final)]
+    [InlineData(FasteningHead.Pickup, BoltFasteningStage.Retightening)]
+    [InlineData(FasteningHead.Shooting, BoltFasteningStage.Single)]
+    public async Task StartWaitsForQuietIntervalAfterEventRead(FasteningHead selected, BoltFasteningStage stage)
+    {
+        var gap = new Stopwatch();
+        using var bus = new AdcControllerStub { BaselineReading = gap.Start, Started = gap.Stop };
+        var (io, head) = Create(bus, new() { StatusPollMilliseconds = 10 }, selected);
+        await head.SelectPresetAsync(1);
+        var interveningSamples = 0;
+        head.Monitor.Sampled += sample =>
+        {
+            if (gap.IsRunning)
+                interveningSamples++;
+        };
+
+        Assert.True((await head.TightenAsync(stage: stage)).Success);
+        Assert.True(gap.ElapsedMilliseconds >= 95, $"Event to START: {gap.ElapsedMilliseconds} ms");
+        Assert.Equal(0, interveningSamples);
+        Assert.Equal(1, bus.StartWrites);
+        Assert.False(io.GetOutput(selected == FasteningHead.Pickup ? OutputIo.PickupBoltStart : OutputIo.ShootingBoltStart));
+    }
+
+    [Fact]
+    public async Task CancellationDuringPreStartDelayCannotStartFastening()
+    {
+        using var stop = new CancellationTokenSource();
+        using var bus = new AdcControllerStub { BaselineReading = () => stop.CancelAfter(20) };
+        var (io, head) = Create(bus);
+        await head.SelectPresetAsync(1);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => head.TightenAsync(stop.Token));
+        Assert.Equal(1, bus.EventReads);
+        Assert.Equal(0, bus.StartWrites);
         Assert.False(io.GetOutput(OutputIo.PickupBoltStart));
     }
 

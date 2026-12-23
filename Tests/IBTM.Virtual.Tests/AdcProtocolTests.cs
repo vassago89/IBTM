@@ -67,6 +67,45 @@ public sealed class AdcProtocolTests
     }
 
     [Fact]
+    public async Task SplitStatusRejectionWaitsForFreshFeedbackAfterHCommTimeout()
+    {
+        using var transport = new HCommTransportStub(1);
+        using var bus = new AdcBus(transport.Communication, 1, new() { ReadAttempts = 3 });
+        await bus.Monitor.StartAsync(1, CancellationToken.None);
+        var feedback = bus.Monitor.WaitForSampleAsync(0, CancellationToken.None);
+        var request = await transport.NextRequestAsync();
+        // First read gets no reply. HComm drops the first four bytes of the next reply.
+        Assert.Equal(request, await transport.NextRequestAsync());
+        transport.Receive(Convert.FromHexString("01840303"));
+        transport.Receive([0x01]);
+        Assert.Equal(request, await transport.NextRequestAsync());
+        Assert.Contains("0x03", bus.Monitor.Sample?.Rejection);
+        Assert.Null(bus.Monitor.Sample?.Status);
+
+        // The leftover byte makes HComm miss this RUN OFF frame too.
+        transport.Receive(Convert.FromHexString("01040E0002000000010001000000000000B735"));
+        Assert.Equal(request, await transport.NextRequestAsync());
+        Assert.False(feedback.IsCompleted);
+        transport.Receive(AdcRtuFrame.Build(1, AdcFunctionCode.ReadInputRegisters,
+            [14, 0, 2, 0, 0, 0, 0, 0, 0, 0, 1, 0, 125, 0, 0]));
+        var status = await feedback.WaitAsync(TimeSpan.FromSeconds(2));
+        Assert.True(status.Running);
+        Assert.Equal(125, status.Alarm);
+    }
+
+    [Fact]
+    public async Task SplitStatusRejectionWithInvalidCrcStillTimesOut()
+    {
+        using var transport = new HCommTransportStub(1);
+        using var bus = new AdcBus(transport.Communication, 1, new() { ReadAttempts = 1 });
+        var status = bus.ReadControllerStatusAsync(1);
+        await transport.NextRequestAsync();
+        transport.Receive(Convert.FromHexString("01840303"));
+        transport.Receive([0x02]);
+        await Assert.ThrowsAsync<TimeoutException>(() => status);
+    }
+
+    [Fact]
     public async Task HCommStatusRejectsUnknownFeedbackAndAcceptsTheNextSample()
     {
         using var transport = new HCommTransportStub();

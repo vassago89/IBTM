@@ -378,7 +378,7 @@ public sealed class MainConveyor : AutoUnit
                 return transfer;
             if (_inspection.Station.CarrierSeated)
             {
-                if (IsNgTransferRequired && _inspection.IsClear && !_inspection.IsAtCarrierPickup)
+                if (IsNgTransferRequired && _inspection.IsClear && _inspection.IsPickupPositioningRequired)
                     return MainConveyorState.RaisingInspectionCarrier;
                 return transfer;
             }

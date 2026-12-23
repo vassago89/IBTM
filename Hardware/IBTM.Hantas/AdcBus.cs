@@ -411,11 +411,23 @@ public sealed class AdcBus : IAdcBus, IDisposable
             }
             if (_pending is null || _pending.Task.IsCompleted)
                 return;
+            var frame = _received.ToArray();
             byte? errorCode = null;
             string? rejection = null;
             if (command == Command.Error)
             {
                 errorCode = values is { Length: > 0 } ? checked((byte)values[0]) : null;
+                // HComm can time out on a 4+1 byte split. Recover only the status rejection,
+                // never RUN or alarm feedback from a timed-out request.
+                if (errorCode == 0 && _command == Command.Mor
+                    && _address == (ushort)AdcStatusRegister.Preset && _countOrValue == AdcControllerStatus.RegisterCount
+                    && frame is [var replySlave, 0x84, 0x03, _, _] && replySlave == _slaveAddress
+                    && AdcRtuFrame.CalculateCrc(frame.AsSpan(0, 3)) == BinaryPrimitives.ReadUInt16LittleEndian(frame.AsSpan(3)))
+                {
+                    errorCode = frame[2];
+                    _logger.LogDebug("ADC {Port}/{Slave}: HComm timed out with a complete status rejection (0x03).",
+                        PortName, _slaveAddress);
+                }
                 rejection = errorCode switch
                 {
                     0 => UiText.Get("HComm response timeout (0x00)"),
@@ -432,7 +444,6 @@ public sealed class AdcBus : IAdcBus, IDisposable
                 || (command == Command.Write
                     && (values.Length != 2 || values[0] != _address || values[1] != _countOrValue)))
                 rejection = UiText.Format($"HComm reply mismatch: received {command}, address={address}, values={values?.Length}");
-            var frame = _received.ToArray();
             if (rejection is not null)
             {
                 rejection += UiText.Format($"; request={_command}, address={_address}, data={_countOrValue}; TX={Convert.ToHexString(_transmitted)}; RX={Convert.ToHexString(frame)}.");

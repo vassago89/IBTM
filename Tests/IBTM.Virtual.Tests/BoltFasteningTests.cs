@@ -172,8 +172,9 @@ public sealed class BoltFasteningTests
     [InlineData(true)]
     [InlineData(false, true)]
     [InlineData(true, false, true)]
-    public async Task PickupRotatesThroughTravelAndStopsBeforePreliminaryStart(
-        bool cancel, bool loseBolt = false, bool cancelDuringTravel = false)
+    [InlineData(false, false, false, 125)]
+    public async Task PickupReversesThroughTravelAndStopsBeforePreliminaryStart(
+        bool cancel, bool loseBolt = false, bool cancelDuringTravel = false, ushort alarmOnArrival = 0)
     {
         var settings = new BoltFasteningSettings
         {
@@ -216,8 +217,15 @@ public sealed class BoltFasteningTests
         {
             if (output == OutputIo.PickupHeadVacuumPump)
                 io.SetInput(InputIo.PickupHeadVacuumDetected, on);
+            if (output == OutputIo.PickupBoltDirection)
+            {
+                Assert.False(io.GetOutput(OutputIo.PickupBoltStart));
+                Assert.False(pickupBus.Running);
+            }
             if (output != OutputIo.PickupBoltStart)
                 return;
+            if (on)
+                Assert.Equal(pickupBus.StartWrites == 1, io.GetOutput(OutputIo.PickupBoltDirection));
             if (on && pickupBus.StartWrites == 1)
             {
                 Assert.Equal((100d, 100d, settings.PickupPosition.Z), motion.Position);
@@ -227,7 +235,6 @@ public sealed class BoltFasteningTests
                 Assert.True(io.GetOutput(OutputIo.PickupBoltPreset1));
                 Assert.True(io.GetOutput(OutputIo.PickupBoltPreset2));
                 Assert.False(io.GetOutput(OutputIo.PickupBoltPreset3));
-                Assert.False(io.GetOutput(OutputIo.PickupBoltDirection));
                 aligning = true;
                 if (!cancel)
                     pickupBus.StopPollsRemaining = 2;
@@ -236,6 +243,8 @@ public sealed class BoltFasteningTests
             else if (!on && aligning)
             {
                 aligning = false;
+                Assert.True(io.GetOutput(OutputIo.PickupBoltDirection));
+                pickupBus.CurrentAlarm = alarmOnArrival;
                 settings.Motion.ZSpeed = 20_000;
                 if (cancel && !cancelDuringTravel)
                     Assert.InRange(motion.Position.Z, settings.SafeZ, settings.PickupPosition.Z);
@@ -257,6 +266,7 @@ public sealed class BoltFasteningTests
         {
             if (!aligning)
                 return;
+            Assert.True(io.GetOutput(OutputIo.PickupBoltDirection));
             if (motion.IsMovingHorizontal)
             {
                 rotatedDuringTravel = true;
@@ -278,6 +288,15 @@ public sealed class BoltFasteningTests
             }
         };
         var run = station.RunAsync(stop.Token, selectedBolts: [bolt.Id]);
+        if (alarmOnArrival != 0)
+        {
+            var error = await Assert.ThrowsAsync<InvalidOperationException>(() => run);
+            Assert.Contains("125", error.Message);
+            Assert.False(io.GetOutput(OutputIo.PickupBoltStart));
+            Assert.Equal(1, pickupBus.StartWrites);
+            Assert.Empty(work.GetAssembly(bolt.HeatSink).PickupBoltResults);
+            return;
+        }
         if (loseBolt)
         {
             var failure = await Assert.ThrowsAsync<MotionInterlockException>(() => run);
@@ -322,6 +341,7 @@ public sealed class BoltFasteningTests
         Assert.True(work.Completed);
         Assert.Equal(0, shootingBus.StartWrites);
         Assert.Equal(3, pickupBus.StartWrites);
+        Assert.False(io.GetOutput(OutputIo.PickupBoltDirection));
         var result = Assert.Single(work.GetAssembly(HeatSinkSlot.HeatSink1).PickupBoltResults).Value;
         Assert.True(result.Success);
         Assert.True(result.PreliminaryResult!.Success);

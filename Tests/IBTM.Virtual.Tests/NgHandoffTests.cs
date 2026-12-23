@@ -37,7 +37,7 @@ public sealed class NgHandoffTests
     }
 
     [Fact]
-    public async Task ChangingCarrierWaitReasonDoesNotRepeatReturnButRestartStillReturns()
+    public async Task EmptyStartAndRestartHoldInspectionXyUntilCarrierSeatingIsRequested()
     {
         var system = await CreateAsync(new UnitSettings { MainConveyor = true });
         using var motion = system.Motion;
@@ -57,23 +57,35 @@ public sealed class NgHandoffTests
         {
             Assert.True(await WaitUntilAsync(() => inspection.Step is InspectionStationState.Waiting,
                 TimeSpan.FromSeconds(1)));
-            Assert.Equal(1, Volatile.Read(ref returns));
+            Assert.Equal(0, Volatile.Read(ref returns));
             foreach (var present in new[] { true, false, true, false })
             {
                 system.Io.SetInput(InputIo.InspectionHeatSink1Present, present);
                 var expected = present ? InspectionStationState.WaitingForConveyor : InspectionStationState.Waiting;
                 Assert.True(await WaitUntilAsync(() => Equals(inspection.Step, expected), TimeSpan.FromSeconds(1)));
             }
-            Assert.Equal(1, Volatile.Read(ref returns));
+            Assert.Equal(0, Volatile.Read(ref returns));
             stop.Cancel();
             await run.WaitAsync(TimeSpan.FromSeconds(1));
 
-            await motion.AdjustAxisAsync(MotionAxis.X, 0.04, 1_000);
+            await motion.AdjustAxisAsync(MotionAxis.X, 2, 1_000);
             run = inspection.RunAsync(restartStop.Token);
             Assert.True(await WaitUntilAsync(() => inspection.Step is InspectionStationState.Waiting,
                 TimeSpan.FromSeconds(1)));
-            Assert.Equal(2, Volatile.Read(ref returns));
+            Assert.False(inspection.IsRearDischargeReady);
+            system.Io.SetOutput(OutputIo.MainConveyorRun, true);
+            system.Io.SetInput(InputIo.InspectionHeatSink2Present, true);
+            Assert.True(await WaitUntilAsync(() => inspection.Step is InspectionStationState.WaitingForConveyor,
+                TimeSpan.FromSeconds(1)));
+            Assert.Equal(0, Volatile.Read(ref returns));
+            Assert.Equal(2, motion.Position.X);
+
+            system.Io.SetOutput(OutputIo.MainConveyorRun, false);
+            inspection.RequestCarrierSeating(inspection.Station.CurrentJob);
+            Assert.True(await WaitUntilAsync(() => inspection.Step is InspectionStationState.WaitingForBackupDown,
+                TimeSpan.FromSeconds(1)));
             Assert.Equal(0, motion.Position.X);
+            Assert.True(inspection.Station.CarrierSeated);
         }
         finally
         {

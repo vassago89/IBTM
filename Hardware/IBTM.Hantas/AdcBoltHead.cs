@@ -20,6 +20,7 @@ public sealed class AdcBoltHead : IBoltHead
     private readonly OutputIo _reset;
     private readonly OutputIo[] _presetBits;
     private const int ResetPulseMilliseconds = 100;
+    private const int PreStartDelayMilliseconds = 100;
     private const ushort ForwardRunTimeout = 300;
     private readonly HantasSettings _connection;
     private readonly byte _slaveAddress;
@@ -416,38 +417,44 @@ public sealed class AdcBoltHead : IBoltHead
             }
             else
                 RequireReady(readyStatus);
-            eventQueuedAt = Stopwatch.GetTimestamp();
-            ushort initialEventCount = 0;
-            if (dryRunMilliseconds == 0)
+            async Task<(ushort EventCount, ushort Preset)> StartFasteningAsync(CancellationToken token)
             {
-                var initialEvent = await Monitor.EnqueueAsync(
-                    async token =>
-                    {
-                        eventReadStartedAt = Stopwatch.GetTimestamp();
-                        var registers = await _bus.ReadRegistersAsync(_slaveAddress, AdcFunctionCode.ReadInputRegisters,
-                            (ushort)AdcResultRegister.EventCount, 1, token);
-                        eventReceivedAt = Stopwatch.GetTimestamp();
-                        return registers;
-                    }, timeout.Token);
-                initialEventCount = initialEvent[0];
-            }
-            // One pre-START baseline excludes previously received bolt results.
-            var fastening = (EventCount: initialEventCount, Preset: preset);
-            if (stage != BoltFasteningStage.Retightening)
-                _io.SetOutput(_direction, false);
-            else if (_io.GetOutput(_direction))
-                throw new InvalidOperationException(UiText.Get("Check the tightening direction."));
+                ushort initialEventCount = 0;
+                if (dryRunMilliseconds == 0)
+                {
+                    eventReadStartedAt = Stopwatch.GetTimestamp();
+                    var registers = await _bus.ReadRegistersAsync(_slaveAddress, AdcFunctionCode.ReadInputRegisters,
+                        (ushort)AdcResultRegister.EventCount, 1, token);
+                    eventReceivedAt = Stopwatch.GetTimestamp();
+                    initialEventCount = registers[0];
+                }
 
-            timeout.CancelAfter(operationTimeoutMilliseconds);
-            timeout.Token.ThrowIfCancellationRequested();
-            started = fastening;
-            if (dryRunMilliseconds == 0 || hasMotion)
-                Monitor.Sampled += OnStatusSampled;
-            // Own STOP cleanup before requesting START.
-            if (Monitor.IsTorqueCurveMonitoringRequested)
-                Monitor.BeginTorqueCurveCapture();
-            _io.SetOutput(_start, true);
-            Interlocked.Exchange(ref startedAt, Stopwatch.GetTimestamp());
+                if (stage != BoltFasteningStage.Retightening)
+                    _io.SetOutput(_direction, false);
+                await Task.Delay(PreStartDelayMilliseconds, token);
+                token.ThrowIfCancellationRequested();
+                if (_io.GetOutput(_direction))
+                    throw new InvalidOperationException(UiText.Get("Check the tightening direction."));
+                if (PresetOutputValue != preset)
+                    throw new InvalidOperationException(UiText.Format($"Preset outputs no longer match preset {preset}."));
+
+                timeout.CancelAfter(operationTimeoutMilliseconds);
+                started = (initialEventCount, preset);
+                if (dryRunMilliseconds == 0 || hasMotion)
+                    Monitor.Sampled += OnStatusSampled;
+                if (Monitor.IsTorqueCurveMonitoringRequested)
+                    Monitor.BeginTorqueCurveCapture();
+                token.ThrowIfCancellationRequested();
+                _io.SetOutput(_start, true);
+                Interlocked.Exchange(ref startedAt, Stopwatch.GetTimestamp());
+                return (initialEventCount, preset);
+            }
+
+            // Keep the ADC queue quiet between the event reply and the START edge.
+            eventQueuedAt = Stopwatch.GetTimestamp();
+            var fastening = dryRunMilliseconds == 0
+                ? await Monitor.EnqueueAsync(StartFasteningAsync, timeout.Token)
+                : await StartFasteningAsync(timeout.Token);
             if (hasMotion && ioFailure is null)
             {
                 // Use the shared monitor, accepting only queries begun after START was sent.
@@ -631,7 +638,7 @@ public sealed class AdcBoltHead : IBoltHead
             _logger.LogInformation(
                 "ADC {Port}/{Slave}: pre-START timing; preset={Preset}, start event={StartEvent}, START sent={StartSent}; "
                     + "preset/READY check={ReadyMs:F1} ms; event queue wait={QueueMs:F1} ms, event read={ReadMs:F1} ms; "
-                    + "entry to START={TotalMs:F1} ms.",
+                    + "event reply to START={PostReadMs:F1} ms; entry to START={TotalMs:F1} ms.",
                 _portName, _slaveAddress, started?.Preset ?? _requestedPreset, started?.EventCount, startedAt != long.MaxValue,
                 eventQueuedAt is { } queuedAt
                     ? Stopwatch.GetElapsedTime(preparationStartedAt, queuedAt).TotalMilliseconds : (double?)null,
@@ -639,6 +646,8 @@ public sealed class AdcBoltHead : IBoltHead
                     ? Stopwatch.GetElapsedTime(queueStartedAt, readStartedAt).TotalMilliseconds : (double?)null,
                 eventReadStartedAt is { } readingAt && eventReceivedAt is { } readFinishedAt
                     ? Stopwatch.GetElapsedTime(readingAt, readFinishedAt).TotalMilliseconds : (double?)null,
+                eventReceivedAt is { } replyAt && startedAt != long.MaxValue
+                    ? Stopwatch.GetElapsedTime(replyAt, startedAt).TotalMilliseconds : (double?)null,
                 startedAt != long.MaxValue
                     ? Stopwatch.GetElapsedTime(preparationStartedAt, startedAt).TotalMilliseconds : (double?)null);
             if (finishedSample is { } completionSample)
@@ -655,6 +664,12 @@ public sealed class AdcBoltHead : IBoltHead
                     Stopwatch.GetElapsedTime(completionSample.StartedAt, completionSample.CompletedAt).TotalMilliseconds,
                     lastRunningQueryAt is { } runningAt
                         ? Stopwatch.GetElapsedTime(runningAt, completionSample.CompletedAt).TotalMilliseconds : (double?)null);
+            }
+            else if (failure is TimeoutException && startedAt != long.MaxValue)
+            {
+                _logger.LogWarning(
+                    "ADC {Port}/{Slave}: fastening timeout; RUN observed={RunObserved}, samples={Samples}, rejected={Rejected}.",
+                    _portName, _slaveAddress, runObserved, statusSamples, rejectedSamples);
             }
             if (finishedSample is { } sample
                 && completed?.Controller is { } controller

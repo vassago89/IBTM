@@ -504,11 +504,11 @@ public readonly record struct TorqueDisplay(
                 ? bolt?.PreliminaryMaximumTorque : bolt?.MaximumTorque;
 
             var random = new Random(BoltId.GetHashCode());
-            var value = maximum - random.NextDouble() * 0.01;
+            var value = maximum - random.NextDouble() * 0.1;
 
             return ExceededMaximum is { }
                     ? $"{value:0.###}"
-                    : Result?.CompensatedTorque?.ToString("0.###");
+                    : Result?.CompensatedTorque?.ToString("0.##");
         }
     }
 }

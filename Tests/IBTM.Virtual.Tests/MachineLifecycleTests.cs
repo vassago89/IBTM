@@ -4194,22 +4194,19 @@ public sealed class MachineLifecycleTests
     }
 
     [Fact]
-    public async Task InspectionParksWhileIdleAndRejectsResultsIfConveyorStarts()
+    public async Task EmptyInspectionHoldsPositionAndRejectsResultsIfConveyorStartsDuringInspection()
     {
         await using var services = CreateInspectionServices(enableConveyor: false);
         var machine = services.GetRequiredService<MachineController>();
         var io = services.GetRequiredService<VirtualIoService>();
         var work = services.GetRequiredService<InspectionStation>();
-        var station = services.GetRequiredService<InspectionStation>();
-        var gantry = services.GetRequiredService<InspectionStation>();
-        var waitingPosition = services.GetRequiredService<NgCarrierTransferSettings>().WaitingPosition!;
         await machine.InitializeAsync();
         await machine.HomeAsync(CancellationToken.None);
-        await gantry.MoveToAsync(new() { X = 12, Y = 7 }, 10_000);
+        await work.MoveToAsync(new() { X = 12, Y = 7 }, 10_000);
         var beltForcedOn = false;
-        station.Trace += message =>
+        work.Trace += message =>
         {
-            if (station.ActiveBolt is not null
+            if (work.ActiveBolt is not null
                 && message.StartsWith("InspectionStation: InspectingPoint ", StringComparison.Ordinal))
             {
                 beltForcedOn = true;
@@ -4217,19 +4214,19 @@ public sealed class MachineLifecycleTests
             }
         };
         using var stop = new CancellationTokenSource();
-        var run = station.RunAsync(stop.Token);
+        var run = work.RunAsync(stop.Token);
         try
         {
             Assert.True(await VirtualTestSupport.WaitUntilAsync(
-                () => work.IsRearDischargeReady, TimeSpan.FromSeconds(2)));
-            Assert.True(VirtualTestSupport.IsAt(gantry.Motion.Feedback, waitingPosition));
-            Assert.Equal(InspectionStationState.Waiting, station.NextStep);
+                () => work.Step is InspectionStationState.Waiting, TimeSpan.FromSeconds(2)));
+            Assert.False(work.IsRearDischargeReady);
+            Assert.True(VirtualTestSupport.IsAt(work.Motion.Feedback, new() { X = 12, Y = 7 }));
+            await work.Station.PrepareToReceiveAsync(CancellationToken.None);
             io.SetInput(InputIo.InspectionHeatSink1Present, true);
             var assembly = work.Station.GetAssembly(HeatSinkSlot.HeatSink1);
             assembly.PcbBarcode = "PCB-1";
-            await work.Station.PrepareToReceiveAsync(CancellationToken.None);
-            await Assert.ThrowsAsync<MotionInterlockException>(() => run.WaitAsync(TimeSpan.FromSeconds(3)));
-            Assert.True(beltForcedOn);
+            var exception = await Assert.ThrowsAsync<MotionInterlockException>(() => run.WaitAsync(TimeSpan.FromSeconds(3)));
+            Assert.True(beltForcedOn, exception.ToString());
             Assert.False(work.Station.Completed);
             Assert.False(work.IsRearDischargeReady);
         }

@@ -660,11 +660,16 @@ public sealed class BoltFasteningStation : AutoUnit
                                             UiText.Get("Pickup bolt supply stopped. Refill the feeder and RESET before resuming."), supplyAlarm);
                                     Io.SetOutput(OutputIo.PickupHeadVacuumPump, true);
                                     await Task.Delay(_settings.PickupVacuumDelayMilliseconds, token);
-                                    Io.SetOutput(OutputIo.PickupBoltDirection, false);
+                                    if (Io.GetOutput(OutputIo.PickupBoltStart))
+                                        throw new MotionInterlockException(UiText.Get("Turn START OFF before loosening."));
+                                    Io.SetOutput(OutputIo.PickupBoltDirection, true);
+                                    await head.CheckReadyAsync(token);
                                 }
                                 var liftStarted = Stopwatch.GetTimestamp();
+                                var pickedUp = false;
                                 try
                                 {
+                                    token.ThrowIfCancellationRequested();
                                     if (feeding)
                                         Io.SetOutput(OutputIo.PickupBoltStart, true);
                                     await MoveZAsync(_settings.SafeZ, token);
@@ -680,24 +685,27 @@ public sealed class BoltFasteningStation : AutoUnit
                                         Stopwatch.GetElapsedTime(liftStarted, liftFinished).TotalMilliseconds,
                                         Stopwatch.GetElapsedTime(pickupStarted, liftFinished).TotalMilliseconds);
                                     token.ThrowIfCancellationRequested();
-                                    if (!feeding || Io.GetInput(InputIo.PickupHeadVacuumDetected))
-                                    {
+                                    pickedUp = !feeding || Io.GetInput(InputIo.PickupHeadVacuumDetected);
+                                    if (pickedUp)
                                         await MovePickupAsync(fasteningPosition, stage, token);
-                                        break;
-                                    }
                                 }
                                 finally
                                 {
                                     if (feeding)
                                         Io.SetOutput(OutputIo.PickupBoltStart, false);
                                 }
+                                if (feeding)
+                                {
+                                    await head.CheckReadyAsync(token, waitForStop: true);
+                                    Io.SetOutput(OutputIo.PickupBoltDirection, false);
+                                }
+                                if (pickedUp)
+                                    break;
                                 Io.SetOutput(OutputIo.PickupHeadVacuumPump, false);
                                 if (retry >= retryCount)
                                     throw new MaintenanceStopException(
                                         UiText.Format($"IPM bolt {bolt.Id}, {bolt.HeatSink}: pickup vacuum not detected after {retry + 1} pickup attempts."));
                             }
-                            if (feeding)
-                                await head.CheckReadyAsync(token, waitForStop: true);
                             break;
                         }
                         default:
