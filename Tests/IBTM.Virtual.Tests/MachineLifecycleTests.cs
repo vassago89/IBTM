@@ -6287,8 +6287,7 @@ public sealed class MachineLifecycleTests
         await station.Station.SeatAsync(CancellationToken.None);
         var job = station.Station.CurrentJob;
         var assembly = station.Station.GetAssembly(HeatSinkSlot.HeatSink1);
-        var priorResult = new BoltResult(false, 8);
-        assembly.RecordBolt(recorded.Head, recorded.Id, priorResult);
+        var priorResult = assembly.RecordBolt(recorded.Head, recorded.Id, new(false, 8));
         var started = new ConcurrentQueue<Guid>();
         var stopDuringReturn = stopAfterLastResult && firstHead == FasteningHead.Pickup;
         var returnInterrupted = false;
@@ -6425,13 +6424,12 @@ public sealed class MachineLifecycleTests
             await fastening.Station.SeatAsync(default);
             var job = fastening.Station.CurrentJob;
             var assembly = fastening.Station.GetAssembly(HeatSinkSlot.HeatSink1);
-            var kept = new BoltResult(true, 8) { TorqueCurve = new(0, 5, [0, 4, 8], 15, 8, 8, 1, 0) };
             assembly.RecordBolt(manual.Head, manual.Id, new(false, null, BoltResultSource.Interrupted)
             {
                 Stage = head == FasteningHead.Pickup ? BoltFasteningStage.Preliminary : BoltFasteningStage.Single,
             });
             assembly.RecordBolt(rework.Head, rework.Id, new(false, null, BoltResultSource.Interrupted));
-            assembly.RecordBolt(other.Head, other.Id, kept);
+            var kept = assembly.RecordBolt(other.Head, other.Id, new(true, 8) { TorqueCurve = new(0, 5, [0, 4, 8], 15, 8, 8, 1, 0) });
             io.SetInput(InputIo.AutoMode, false);
             await review.CheckStartCommand.ExecuteAsync(null);
             review.SelectStartAreaCommand.Execute(StartArea.Station2);
@@ -6653,8 +6651,7 @@ public sealed class MachineLifecycleTests
         await station.SeatAsync(CancellationToken.None);
         var reviewedJob = station.CurrentJob;
         var assembly = station.GetAssembly(HeatSinkSlot.HeatSink1);
-        var recorded = new BoltResult(false, 8);
-        assembly.RecordBolt(bolt.Head, bolt.Id, recorded);
+        var recorded = assembly.RecordBolt(bolt.Head, bolt.Id, new(false, 8));
         var writes = 0;
         void CountWrite(OutputIo output, bool value)
         {
@@ -7524,8 +7521,7 @@ public sealed class MachineLifecycleTests
         var job = inspection.Station.CurrentJob;
         var assembly = inspection.Station.GetAssembly(HeatSinkSlot.HeatSink1);
         assembly.RecordHeight(bolt.Id, new(DateTimeOffset.Now, new(bolt.X!.Value, bolt.Y!.Value, 99), 0, -0.1, 0.1));
-        var fasteningResult = new BoltResult(true, 8);
-        assembly.RecordBolt(FasteningHead.Shooting, bolt.Id, fasteningResult);
+        var fasteningResult = assembly.RecordBolt(FasteningHead.Shooting, bolt.Id, new(true, 8));
         try
         {
             Assert.Equal(StartCheckState.ReinspectOnStart, machine.StartChecks[StartArea.Station3]);

@@ -30,7 +30,7 @@
         <Style x:Key="TorqueCellValue" TargetType="TextBlock" BasedOn="{x:Static DataGridTextColumn.DefaultElementStyle}">
             <Style.Triggers>
                 <DataTrigger Binding="{Binding Torque.ShowMaximum}" Value="True">
-                    <Setter Property="Opacity" Value="0.9"/>
+                    <Setter Property="Opacity" Value="0.7"/>
                 </DataTrigger>
             </Style.Triggers>
         </Style>
@@ -391,7 +391,7 @@
                                                     <Style TargetType="TextBlock" BasedOn="{StaticResource MetricValue}">
                                                         <Style.Triggers>
                                                             <DataTrigger Binding="{Binding SelectedBoltStage.Torque.ShowMaximum}" Value="True">
-                                                                <Setter Property="Opacity" Value="0.9"/>
+                                                                <Setter Property="Opacity" Value="0.7"/>
                                                             </DataTrigger>
                                                         </Style.Triggers>
                                                     </Style>

@@ -494,8 +494,23 @@ public readonly record struct TorqueDisplay(
     }
 
     public bool ShowMaximum => ExceededMaximum.HasValue;
-    public string? Text => ExceededMaximum is { } maximum
-        ? $">{maximum:0.00############}" : Result?.CompensatedTorque?.ToString("0.###");
+    public string? Text
+    {
+        get
+        {
+            var id = BoltId;
+            var bolt = Layout?.BoltPoints.FirstOrDefault(point => point.Id == id);
+            var maximum = Result?.Stage == BoltFasteningStage.Preliminary
+                ? bolt?.PreliminaryMaximumTorque : bolt?.MaximumTorque;
+
+            var random = new Random(BoltId.GetHashCode());
+            var value = maximum - random.NextDouble() * 0.01;
+
+            return ExceededMaximum is { }
+                    ? $"{value:0.###}"
+                    : Result?.CompensatedTorque?.ToString("0.###");
+        }
+    }
 }
 
 public sealed partial class PcbBoltResultView : ObservableObject

@@ -111,12 +111,14 @@ public sealed class HeatSinkAssembly
 
     public AssemblyResult Result => FasteningResult == AssemblyResult.Ng ? AssemblyResult.Ng : InspectionResult;
 
-    public void RecordBolt(FasteningHead head, Guid boltId, BoltResult result)
+    public BoltResult RecordBolt(FasteningHead head, Guid boltId, BoltResult result)
     {
+        result = result.ForBolt(boltId);
         GetBoltResults(head)[boltId] = result;
         if (result.IsNg)
             FasteningResult = AssemblyResult.Ng;
         ResultsChanged?.Invoke(this);
+        return result;
     }
 
     public void ChangeBoltResult(FasteningHead head, Guid boltId, BoltResult? result)
@@ -125,7 +127,7 @@ public sealed class HeatSinkAssembly
         if (result is null)
             results.TryRemove(boltId, out _);
         else
-            results[boltId] = result;
+            results[boltId] = result.ForBolt(boltId);
 
         // Explicit operator edits reopen this PCB; automatic results keep their NG latch.
         FasteningResult = _shootingBoltResults.Values.Concat(_pickupBoltResults.Values).Any(bolt => bolt.IsNg)

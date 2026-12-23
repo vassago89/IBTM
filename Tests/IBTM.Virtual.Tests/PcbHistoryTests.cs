@@ -372,6 +372,7 @@ public sealed class PcbHistoryTests
         details.Record = published;
         var stages = Assert.Single(details.BoltResults).StageResults.ToArray();
         Assert.Equal(3, stages.Length);
+        Assert.All(stages, stage => Assert.Equal(boltId, stage.Result.BoltId));
         Assert.Same(preliminaryCurve, stages[0].Result.TorqueCurve);
         Assert.Same(finalCurve, stages[1].Result.TorqueCurve);
         Assert.Same(retighteningCurve, stages[2].Result.TorqueCurve);
@@ -382,6 +383,9 @@ public sealed class PcbHistoryTests
         var summary = Assert.Single(reopened.LoadPcbs(settings.PcbHistory.Directory));
         Assert.False(summary.IsCurveDataLoaded);
         var summarizedBolt = summary.PickupBoltResults[boltId];
+        Assert.Equal(boltId, summarizedBolt.BoltId);
+        Assert.Equal(boltId, summarizedBolt.PreviousFinalResult!.BoltId);
+        Assert.Equal(boltId, summarizedBolt.PreviousFinalResult.PreliminaryResult!.BoltId);
         Assert.Null(summarizedBolt.TorqueCurve);
         Assert.Null(summarizedBolt.PreviousFinalResult!.TorqueCurve);
         Assert.Null(summarizedBolt.PreviousFinalResult.PreliminaryResult!.TorqueCurve);
@@ -390,6 +394,7 @@ public sealed class PcbHistoryTests
         Assert.Null(details.CurveLoadError);
         Assert.True(details.Record.IsCurveDataLoaded);
         var restored = Assert.Single(details.BoltResults).StageResults.ToArray();
+        Assert.All(restored, stage => Assert.Equal(boltId, stage.Result.BoltId));
         Assert.Equal(new[] { BoltFasteningStage.Preliminary, BoltFasteningStage.FinalBeforeRetightening,
             BoltFasteningStage.Retightening }, restored.Select(row => row.Result.Stage));
         Assert.Equal(preliminaryCurve.Torques, restored[0].Result.TorqueCurve!.Torques);
@@ -1098,6 +1103,8 @@ public sealed class PcbHistoryTests
 
         var summary = Assert.Single(store.LoadPcbs(directory));
         var loaded = store.LoadPcb(summary);
+        Assert.Equal(boltId, summary.ShootingBoltResults[boltId].BoltId);
+        Assert.Equal(boltId, loaded.ShootingBoltResults[boltId].BoltId);
         Assert.Equal(8, loaded.ShootingBoltResults[boltId].Torque);
         Assert.Null(loaded.ShootingBoltResults[boltId].TorqueCurve);
         var curve = new AdcTorqueCurve(1, 5, [0, 8], 10, 8, 8, 1, 0);

@@ -388,7 +388,15 @@ public sealed class MachineStore
             if (count is >= 0)
                 query = query.Take(count.Value - records.Count);
             foreach (var row in query)
-                records.Add(row.ReadRecord(file) with { IsCurveDataLoaded = false });
+            {
+                var saved = row.ReadRecord(file);
+                records.Add(saved with
+                {
+                    IsCurveDataLoaded = false,
+                    ShootingBoltResults = saved.ShootingBoltResults.ToDictionary(pair => pair.Key, pair => pair.Value.ForBolt(pair.Key)),
+                    PickupBoltResults = saved.PickupBoltResults.ToDictionary(pair => pair.Key, pair => pair.Value.ForBolt(pair.Key)),
+                });
+            }
             if (records.Count == count)
                 break;
         }
@@ -447,6 +455,7 @@ public sealed class MachineStore
         {
             return result with
             {
+                BoltId = boltId,
                 TorqueCurve = curves.GetValueOrDefault((head, boltId, result.Stage)),
                 PreliminaryResult = result.PreliminaryResult is { } preliminary
                     ? RestoreCurves(preliminary, head, boltId) : null,

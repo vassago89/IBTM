@@ -760,8 +760,8 @@ public sealed class UiBindingTests
                 var firstPcb = operation.Fastening.Station.GetAssembly(firstBolt.HeatSink);
                 var secondPcb = operation.Fastening.Station.GetAssembly(secondBolt.HeatSink);
                 var interrupted = new BoltResult(false, null, BoltResultSource.Interrupted);
-                firstPcb.RecordBolt(firstBolt.Head, firstBolt.Id, interrupted);
-                secondPcb.RecordBolt(secondBolt.Head, secondBolt.Id, interrupted);
+                var firstResult = firstPcb.RecordBolt(firstBolt.Head, firstBolt.Id, interrupted);
+                var secondResult = secondPcb.RecordBolt(secondBolt.Head, secondBolt.Id, interrupted);
                 operation.SelectStartAreaCommand.Execute(StartArea.Placement);
                 await operation.CheckStartCommand.ExecuteAsync(null);
                 await Dispatcher.Yield(DispatcherPriority.ContextIdle);
@@ -777,8 +777,8 @@ public sealed class UiBindingTests
                 Assert.Equal(StartArea.Station2, operation.SelectedStartArea);
                 Assert.Equal(1, ((TabControl)review.FindName("ReviewTabs")).SelectedIndex);
                 Assert.Equal(secondBolt.Id, Assert.IsType<FasteningResumeRow>(boltList.SelectedItem).BoltId);
-                Assert.Same(interrupted, firstPcb.ShootingBoltResults[firstBolt.Id]);
-                Assert.Same(interrupted, secondPcb.ShootingBoltResults[secondBolt.Id]);
+                Assert.Same(firstResult, firstPcb.ShootingBoltResults[firstBolt.Id]);
+                Assert.Same(secondResult, secondPcb.ShootingBoltResults[secondBolt.Id]);
                 firstPcb.ChangeBoltResult(firstBolt.Head, firstBolt.Id, null);
                 secondPcb.ChangeBoltResult(secondBolt.Head, secondBolt.Id, null);
                 io.SetInput(InputIo.BoltFasteningHeatSink2Present, false);

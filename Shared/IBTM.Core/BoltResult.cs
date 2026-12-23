@@ -31,6 +31,9 @@ public sealed record BoltResult(
     BoltResultSource Source = BoltResultSource.Controller,
     string? Error = null)
 {
+    // PCB history already stores this ID as the result dictionary key.
+    [JsonIgnore]
+    public Guid BoltId { get; init; }
     public DateTimeOffset? RecordedAt { get; init; }
     public BoltControllerData? Controller { get; init; }
     public BoltFasteningStage Stage { get; init; }
@@ -51,6 +54,16 @@ public sealed record BoltResult(
     public AdcTorqueCurve? TorqueCurve { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? TorqueCurveError { get; init; }
+
+    public BoltResult ForBolt(Guid boltId)
+    {
+        var preliminary = PreliminaryResult?.ForBolt(boltId);
+        var previous = PreviousFinalResult?.ForBolt(boltId);
+        if (BoltId == boltId && ReferenceEquals(PreliminaryResult, preliminary) && ReferenceEquals(PreviousFinalResult, previous))
+            return this;
+
+        return this with { BoltId = boltId, PreliminaryResult = preliminary, PreviousFinalResult = previous };
+    }
 
     [JsonIgnore]
     public bool IsComplete => Source != BoltResultSource.Interrupted

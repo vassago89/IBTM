@@ -1028,13 +1028,14 @@ public sealed class BoltFasteningStation : AutoUnit
                         {
                             result = result with
                             {
+                                BoltId = bolt.Id,
                                 ToolHead = toolHead,
                                 PreliminaryResult = preliminary,
                                 TorqueCurve = torqueCurve,
                                 TorqueCurveError = torqueCurveError,
                             };
                             var recordStarted = Stopwatch.GetTimestamp();
-                            assembly.RecordBolt(bolt.Head, bolt.Id, result);
+                            result = assembly.RecordBolt(bolt.Head, bolt.Id, result);
                             resultReceived?.Invoke(bolt, result);
                             _log?.LogInformation("Bolt {Bolt}: stage={Stage}, program OK={Success}, turns={Turns}, preliminary NG excluded={Excluded}.",
                                 bolt.Id, stage, result.Success, result.TotalTurns, result.IsPreliminaryNgExcluded);

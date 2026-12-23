@@ -28,7 +28,7 @@
                         <Condition Binding="{Binding FasteningVerdict}" Value="OK"/>
                         <Condition Binding="{Binding Torque.ShowMaximum}" Value="True"/>
                     </MultiDataTrigger.Conditions>
-                    <Setter Property="Opacity" Value="0.9"/>
+                    <Setter Property="Opacity" Value="0.7"/>
                 </MultiDataTrigger>
             </Style.Triggers>
         </Style>

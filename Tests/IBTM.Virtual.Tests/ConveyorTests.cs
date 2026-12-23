@@ -813,8 +813,7 @@ public sealed class ConveyorTests
         VirtualTestSupport.SetCarrier(io, InputIo.BoltFasteningHeatSink1Present, true);
         io.SetInput(InputIo.BoltFasteningHeatSink1Present, true);
         var assembly = source.GetAssembly(HeatSinkSlot.HeatSink1);
-        var result = new BoltResult(false, 1.25);
-        assembly.RecordBolt(FasteningHead.Shooting, VirtualTestSupport.BoltId(1), result);
+        var result = assembly.RecordBolt(FasteningHead.Shooting, VirtualTestSupport.BoltId(1), new(false, 1.25));
         source.Complete(source.CurrentJob);
         var changes = 0;
         source.Changed += () => changes++;
@@ -1347,8 +1346,7 @@ public sealed class ConveyorTests
             io, signals, InputIo.BoltFasteningHeatSink1Present, OutputIo.BoltFasteningBackupPlateUp);
         var originalJob = source.CurrentJob;
         var assembly = source.GetAssembly(HeatSinkSlot.HeatSink1);
-        var result = new BoltResult(false, 1.25);
-        assembly.RecordBolt(FasteningHead.Shooting, VirtualTestSupport.BoltId(1), result);
+        var result = assembly.RecordBolt(FasteningHead.Shooting, VirtualTestSupport.BoltId(1), new(false, 1.25));
         source.Complete(originalJob);
         var runningWhenTransferred = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         destination.Station.Changed += () =>

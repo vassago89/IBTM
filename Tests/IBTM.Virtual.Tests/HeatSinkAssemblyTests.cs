@@ -65,20 +65,21 @@ public sealed class HeatSinkAssemblyTests
         var pickup = Guid.NewGuid();
         var shooting = Guid.NewGuid();
         var good = Guid.NewGuid();
-        var measured = new BoltResult(false, 8)
+        var measured = assembly.RecordBolt(FasteningHead.Shooting, shooting, new(false, 8)
         {
             Controller = new("COM9", 1, 1, 1000, 1, 8, 800, 0, 0, 360, 1, 0, 0, 1, 0, null),
-        };
-        var goodResult = measured with { Success = true };
+        });
+        var goodResult = assembly.RecordBolt(FasteningHead.Shooting, good, measured with { Success = true });
         assembly.RecordBolt(FasteningHead.Pickup, pickup, new(false, 2));
-        assembly.RecordBolt(FasteningHead.Shooting, shooting, measured);
-        assembly.RecordBolt(FasteningHead.Shooting, good, goodResult);
+        Assert.Equal(shooting, measured.BoltId);
+        Assert.Equal(good, goodResult.BoltId);
         assembly.PcbBarcode = null;
         assembly.CompleteInspection();
         assembly.CompleteFastening();
         Assert.Equal(AssemblyResult.Ng, assembly.FasteningResult);
 
         assembly.ChangeBoltResult(FasteningHead.Pickup, pickup, new(true, null, BoltResultSource.Manual));
+        Assert.Equal(pickup, assembly.PickupBoltResults[pickup].BoltId);
         Assert.Equal(AssemblyResult.Ng, assembly.FasteningResult);
         Assert.Same(measured, assembly.ShootingBoltResults[shooting]);
         assembly.ChangeBoltResult(FasteningHead.Shooting, shooting, null);

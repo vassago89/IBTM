@@ -1186,8 +1186,7 @@ public sealed class BoltFasteningTests
         io.SetInput(InputIo.BoltFasteningHeatSink1Present, true);
         await work.SeatAsync(CancellationToken.None);
         var assembly = work.GetAssembly(HeatSinkSlot.HeatSink1);
-        var preliminary = new BoltResult(true, 1) { Stage = BoltFasteningStage.Preliminary };
-        assembly.RecordBolt(FasteningHead.Pickup, bolt.Id, preliminary);
+        var preliminary = assembly.RecordBolt(FasteningHead.Pickup, bolt.Id, new(true, 1) { Stage = BoltFasteningStage.Preliminary });
         var lostInput = loseShootingHead ? InputIo.ShootingHeadUp : InputIo.PickupTableDown;
         if (duringRun)
         {
@@ -1327,9 +1326,10 @@ public sealed class BoltFasteningTests
             units, new BoltFeederUnit(io, new(), units));
         io.SetInputs((InputIo.BoltFasteningHeatSink1Present, true), (InputIo.BoltFasteningHeatSink2Present, true));
         await work.SeatAsync(CancellationToken.None);
-        var preliminary = new BoltResult(true, 1) { Stage = BoltFasteningStage.Preliminary };
+        var preliminaries = new Dictionary<Guid, BoltResult>();
         foreach (var bolt in bolts)
-            work.GetAssembly(bolt.HeatSink).RecordBolt(bolt.Head, bolt.Id, preliminary);
+            preliminaries[bolt.Id] = work.GetAssembly(bolt.HeatSink).RecordBolt(bolt.Head, bolt.Id,
+                new(true, 1) { Stage = BoltFasteningStage.Preliminary });
 
         using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(12));
         var starts = new List<int>();
@@ -1444,7 +1444,8 @@ public sealed class BoltFasteningTests
         {
             var bolt = bolts[number - 1];
             var result = work.GetAssembly(bolt.HeatSink).PickupBoltResults[bolt.Id];
-            Assert.Same(preliminary, result.PreliminaryResult);
+            Assert.Same(preliminaries[bolt.Id], result.PreliminaryResult);
+            Assert.Equal(bolt.Id, result.BoltId);
             Assert.Null(result.PreviousFinalResult);
             Assert.Equal(number == 1, result.Success);
             Assert.Equal(BoltFasteningStage.Final, result.Stage);
@@ -1553,10 +1554,10 @@ public sealed class BoltFasteningTests
         io.SetInput(InputIo.BoltFasteningHeatSink1Present, true);
         await work.SeatAsync(CancellationToken.None);
         var assembly = work.GetAssembly(HeatSinkSlot.HeatSink1);
-        var preliminary = new BoltResult(true, 1) { Stage = BoltFasteningStage.Preliminary };
         foreach (var bolt in bolts)
-            assembly.RecordBolt(FasteningHead.Pickup, bolt.Id, preliminary);
+            assembly.RecordBolt(FasteningHead.Pickup, bolt.Id, new(true, 1) { Stage = BoltFasteningStage.Preliminary });
         var target = firstBolt ? bolts[1] : bolts[0];
+        var preliminary = assembly.PickupBoltResults[target.Id];
         var expectedPosition = firstBolt ? StationCylinderState.Up : StationCylinderState.Down;
         var lost = false;
         motion.PositionChanged += (x, y, z) =>
@@ -1608,8 +1609,7 @@ public sealed class BoltFasteningTests
         io.SetInput(InputIo.BoltFasteningHeatSink1Present, true);
         await work.SeatAsync(CancellationToken.None);
         var assembly = work.GetAssembly(HeatSinkSlot.HeatSink1);
-        var preliminary = new BoltResult(true, 1) { Stage = BoltFasteningStage.Preliminary };
-        assembly.RecordBolt(FasteningHead.Pickup, bolt.Id, preliminary);
+        var preliminary = assembly.RecordBolt(FasteningHead.Pickup, bolt.Id, new(true, 1) { Stage = BoltFasteningStage.Preliminary });
         io.SetOutput(OutputIo.PickupHeadVacuumPump, true);
         io.SetInput(InputIo.PickupHeadVacuumDetected, true);
         using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(5));
@@ -3740,9 +3740,9 @@ public sealed class BoltFasteningTests
         io.SetInput(InputIo.BoltFasteningHeatSink1Present, true);
         await work.SeatAsync(CancellationToken.None);
         var assembly = work.GetAssembly(HeatSinkSlot.HeatSink1);
-        var preliminary = new BoltResult(true, 1) { Stage = BoltFasteningStage.Preliminary };
-        if (final)
-            assembly.RecordBolt(FasteningHead.Pickup, bolt.Id, preliminary);
+        var preliminary = final
+            ? assembly.RecordBolt(FasteningHead.Pickup, bolt.Id, new(true, 1) { Stage = BoltFasteningStage.Preliminary })
+            : null;
         var tool = boltHead;
         var output = tool == FasteningHead.Pickup ? OutputIo.PickupHeadDown : OutputIo.ShootingHeadDown;
         var up = tool == FasteningHead.Pickup ? InputIo.PickupHeadUp : InputIo.ShootingHeadUp;
@@ -5093,8 +5093,7 @@ public enum ShootingPreparationFailure
             var io = services.GetRequiredService<VirtualIoService>();
             VirtualTestSupport.SetCarrier(io, InputIo.BoltFasteningHeatSink1Present, true);
             var station = services.GetRequiredService<BoltFasteningStation>().Station;
-            var result = new BoltResult(true, 8);
-            station.GetAssembly(HeatSinkSlot.HeatSink1).RecordBolt(second.Head, second.Id, result);
+            var result = station.GetAssembly(HeatSinkSlot.HeatSink1).RecordBolt(second.Head, second.Id, new(true, 8));
             recipes.Current.Pcb.BoltPoints = [first, new BoltPoint(second.Id) { Name = "Renamed", Head = second.Head }];
             var review = services.GetRequiredService<OperationViewModel>();
             await review.CheckStartCommand.ExecuteAsync(null);
