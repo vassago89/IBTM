@@ -995,8 +995,9 @@ public sealed class MachineController : INotifyPropertyChanged
                 if (GetStartMaterialBlock(resumeFastening, resumePlacement) != StartBlockReason.None)
                     return;
                 var heldTarget = _units.PcbPlacement && _pcbPlacement.PcbSecured ? _pcbPlacement.TargetHeatSink : null;
-                var supplyHolding = heldTarget is not null && _pcbSupply.PcbSecured;
-                var sharedPcb = supplyHolding && _pcbPlacement.IsHoldingAtReceive;
+                var supplyHolding = _units.PcbSupply && _pcbSupply.PcbSecured;
+                var sharedPcb = heldTarget is not null && supplyHolding && _pcbPlacement.IsHoldingAtReceive;
+                var clearHandoff = _units.PcbPlacement && heldTarget is null && supplyHolding;
                 var placementJob = heldTarget is not null ? _pcbPlacement.Station.CurrentJob : resumePlacement;
                 var placementTargets = placementJob is null ? null
                     : Enum.GetValues<HeatSinkSlot>().Where(_pcbPlacement.Station.IsHeatSinkPresent).ToArray();
@@ -1187,13 +1188,27 @@ public sealed class MachineController : INotifyPropertyChanged
                     operation.Token.ThrowIfCancellationRequested();
                     failureAlarm = MachineAlarm.IoCommunication;
                     if (GetStartMaterialBlock(resumeFastening, resumePlacement) != StartBlockReason.None
-                        || _units.PcbPlacement && _pcbPlacement.PcbSecured != heldTarget.HasValue)
+                        || _units.PcbPlacement && _pcbPlacement.PcbSecured != heldTarget.HasValue
+                        || _units.PcbSupply && supplyHolding != _pcbSupply.PcbSecured)
                         return;
 
-                    if (heldTarget is { } target)
+                    if (clearHandoff)
                     {
-                        if (supplyHolding != _pcbSupply.PcbSecured)
+                        failureAlarm = MachineAlarm.PcbPlacement;
+                        await _pcbPlacement.MoveToStandbyAsync(operation.Token);
+                        operation.Token.ThrowIfCancellationRequested();
+                        if (_pcbPlacement.Lift != StationCylinderState.Up
+                            || !MotionServiceBase.IsReadyAndStopped(_pcbPlacement.Motion.Feedback))
+                            throw new MotionInterlockException(UiText.Get("Move Placement to standby before Supply."));
+                        failureAlarm = MachineAlarm.PcbSupply;
+                        if (!_pcbSupply.IsHandoffRestartAllowed)
+                            throw new MotionInterlockException(UiText.Get("Check the Supply gripper, rotation and stopped axes before resuming PCB handoff."));
+                        if (GetStartMaterialBlock(resumeFastening, resumePlacement) != StartBlockReason.None
+                            || _pcbPlacement.PcbSecured)
                             return;
+                    }
+                    else if (heldTarget is { } target)
+                    {
                         _log?.LogInformation("Resuming placement with held PCB: job={Job}, target={Target}, shared={Shared}.",
                             placementJob!.Id, target, sharedPcb);
                         if (sharedPcb)
@@ -1223,7 +1238,9 @@ public sealed class MachineController : INotifyPropertyChanged
                     operation.Token.ThrowIfCancellationRequested();
                     _state.AutomaticRunning = true;
                     using var cycle = CancellationTokenSource.CreateLinkedTokenSource(operation.Token);
-                    await RunAutomaticUnitsAsync(cycle, resumeFastening, heldTarget, waitForPlacement: supplyHolding && !sharedPcb);
+                    await RunAutomaticUnitsAsync(cycle, resumeFastening, heldTarget,
+                        waitForPlacement: heldTarget is not null && supplyHolding && !sharedPcb,
+                        placementStandbyCompleted: clearHandoff);
                 }
                 finally
                 {
@@ -1264,7 +1281,7 @@ public sealed class MachineController : INotifyPropertyChanged
 
     private async Task RunAutomaticUnitsAsync(
         CancellationTokenSource cycle, BackupPlateStation.Job? resumeFastening, HeatSinkSlot? heldTarget,
-        bool waitForPlacement)
+        bool waitForPlacement, bool placementStandbyCompleted)
     {
         var runningUnits = new List<Task>();
         AutoUnit[] workUnits = [_conveyor, _pcbSupply, _pcbPlacement,
@@ -1308,7 +1325,7 @@ public sealed class MachineController : INotifyPropertyChanged
             {
                 runningUnits.Add(ObserveAutomaticUnitAsync(
                     MachineAlarm.PcbPlacement,
-                    _pcbPlacement.RunAsync(cycle.Token, heldTarget),
+                    _pcbPlacement.RunAsync(cycle.Token, heldTarget, placementStandbyCompleted),
                     cycle));
             }
 

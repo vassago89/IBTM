@@ -43,6 +43,29 @@ public sealed class BackupPlateTests
     }
 
     [Fact]
+    public async Task S2CompletedMoveDoesNotOverrideMeasuredPlateState()
+    {
+        var io = CreateIo();
+        io.Initialize();
+        var settings = new BackupPlateSettings { TransferHeight = 0, FasteningHeight = 5.08 };
+        using var motion = new VirtualMotionService(settings.Motion, new(), hasY: false, hasX: false,
+            resolutionMillimeters: 0.2);
+        motion.Initialize();
+        motion.SetAxisPosition(MotionAxis.Z, 0, homed: true);
+        var station = new BackupPlateStation(io, motion, new MotionStatus(motion), settings);
+        io.SetInput(InputIo.BoltFasteningHeatSink1Present, true);
+
+        await station.SetBackupPlateUpAsync(true, default);
+
+        Assert.Equal(5, motion.Position.Z);
+        Assert.Equal(StationCylinderState.Between, station.BackupPlate);
+        Assert.False(station.CarrierSeated);
+        await station.SetStopperUpAsync(true, default);
+        await Assert.ThrowsAsync<MotionInterlockException>(() => station.SeatAsync(default));
+        Assert.Equal(StationCylinderState.Up, station.Stopper);
+    }
+
+    [Fact]
     public async Task S2InterruptedMoveDoesNotReportArrivalAndCanReturnToTransferHeight()
     {
         var io = CreateIo();

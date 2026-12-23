@@ -815,7 +815,7 @@ public sealed class BoltFasteningStation : AutoUnit
                                         && (received.IsFasteningTimeout
                                             || received.Controller?.StatusCode == (ushort)AdcEventStatus.FasteningNg),
                                 };
-                                if (approachPending)
+                                if (approachPending && !received.IsFasteningTimeout)
                                 {
                                     var error = lowerHead
                                         ? UiText.Get("Fastening ended before Z descent and head down completed.")
@@ -913,7 +913,9 @@ public sealed class BoltFasteningStation : AutoUnit
                                 }
                                 completed = result! with { RecordedAt = result!.RecordedAt ?? DateTimeOffset.Now };
                                 result = completed;
-                                if (approachPending)
+                                if (completed.IsFasteningTimeout)
+                                    _presetStage = null; // Check READY and clear a latched 300 before the next pickup.
+                                else if (approachPending)
                                     throw new MotionInterlockException(completed.Error!);
                                 // Judge the recorded stage only. A controller NG must not initiate another RUN.
                                 if (_settings.AcceptTorqueError335AtOrAboveTarget

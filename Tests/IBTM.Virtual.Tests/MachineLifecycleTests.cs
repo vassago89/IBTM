@@ -3950,6 +3950,7 @@ public sealed class MachineLifecycleTests
         var inspected = false;
         var completing = false;
         var raises = 0;
+        var parkCommands = new ConcurrentQueue<InspectionStationState>();
         var conveyorSteps = new ConcurrentQueue<string>();
         conveyor.Trace += conveyorSteps.Enqueue;
         pickup.Motion.Feedback.MovingChanged += moving =>
@@ -3960,7 +3961,7 @@ public sealed class MachineLifecycleTests
             if (ng)
                 Assert.NotEqual(InspectionStationState.CompletingInspection, station.Step);
             else if (completing)
-                Assert.Equal(InspectionStationState.CompletingInspection, station.Step);
+                parkCommands.Enqueue(Assert.IsType<InspectionStationState>(station.Step));
         };
         var beltStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var discharged = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -4064,6 +4065,11 @@ public sealed class MachineLifecycleTests
                             + string.Join(" | ", conveyorSteps));
                 }
             }
+            if (!ng)
+                Assert.Equal(rearReady
+                    ? new[] { InspectionStationState.CompletingInspection }
+                    : new[] { InspectionStationState.CompletingInspection, InspectionStationState.SeatingCarrier,
+                        InspectionStationState.ReturningToWaitingPosition }, parkCommands);
             Assert.Equal(MachineAlarm.None, machineState.Alarm);
         }
         finally
@@ -5765,6 +5771,67 @@ public sealed class MachineLifecycleTests
             Assert.True(station.GetAssembly(target).IsPlacementCompleted);
             if (!shared)
                 Assert.True(station.GetAssembly(HeatSinkSlot.HeatSink1).IsPlacementCompleted);
+        }
+        finally
+        {
+            machine.Stop();
+            await machine.ShutdownAsync();
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SupplyOnlyGripWaitsForPlacementStandbyBeforeResuming(bool loseGrip)
+    {
+        var settings = FlowSettings();
+        settings.PcbSupply.HandoffPosition.Z = 12;
+        settings.Units = EnableOnly(MachineUnit.PcbPlacement);
+        settings.Units.PcbSupply = true;
+        await using var services = CreateServices(settings);
+        var machine = services.GetRequiredService<MachineController>();
+        var review = services.GetRequiredService<OperationViewModel>();
+        var io = services.GetRequiredService<VirtualIoService>();
+        var supply = review.Supply;
+        var placement = review.Placement;
+        PrepareCarrierTeaching(settings, review.Recipes.Current);
+        var receive = settings.PcbPlacementHandler.HandoffPosition;
+        review.Recipes.Current.PcbPlacement.HeatSink1PcbPlacementPosition.Y = receive.Y + 20;
+        await machine.InitializeAsync();
+        try
+        {
+            await machine.HomeAsync(default);
+            await supply.PrepareHandoffAsync(default);
+            io.SetInput(InputIo.PcbSupplyPcbDetected, true);
+            await ((IIoService)io).SetOutputAndWaitAsync(OutputIo.PcbSupplyGripperClosed, true);
+            await placement.MoveAxisAsync(MotionAxis.X, receive.X);
+            await placement.MoveAxisAsync(MotionAxis.Y, receive.Y);
+            await placement.MoveAxisAsync(MotionAxis.Z, settings.PcbPlacementHandler.ReceiveZ!.Value);
+            await WaitUntilAsync(() => machine.IsStartAllowed);
+            Assert.True(supply.IsHandoffRestartAllowed);
+            Assert.False(placement.IsAtStandby);
+            var supplyMoved = false;
+            var movedEarly = false;
+            placement.Motion.Feedback.MovingChanged += moving =>
+            {
+                if (moving && loseGrip)
+                    io.SetInput(InputIo.PcbSupplyGripperClosed, false);
+            };
+            supply.Motion.Feedback.MovingChanged += moving =>
+            {
+                supplyMoved |= moving;
+                movedEarly |= moving && !placement.IsAtStandby;
+            };
+            supply.StepChanged += () =>
+            {
+                if (supply.Step is PcbSupplyState.HandingOff)
+                    machine.Stop();
+            };
+            await machine.StartAsync().WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.False(movedEarly);
+            Assert.Equal(!loseGrip, supplyMoved);
+            Assert.Equal(loseGrip ? MachineAlarm.PcbSupply : MachineAlarm.None, review.State.Alarm);
+            Assert.True(io.GetOutput(OutputIo.PcbSupplyGripperClosed));
         }
         finally
         {

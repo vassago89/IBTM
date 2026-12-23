@@ -65,6 +65,7 @@ public sealed class ConveyorTests
         var plate = fastening ? OutputIo.BoltFasteningBackupPlateUp : OutputIo.PcbPlacementBackupPlateUp;
         var stopper = fastening ? OutputIo.BoltFasteningStopperUp : OutputIo.PcbPlacementStopperUp;
         SetCarrier(io, input, true);
+        await station.SetStopperUpAsync(true, default);
         var job = station.CurrentJob;
         var assembly = station.GetAssembly(HeatSinkSlot.HeatSink1);
         var raises = 0;
@@ -1392,6 +1393,31 @@ public sealed class ConveyorTests
     }
 
     [Fact]
+    public async Task ConveyorStaysOffIfS2StopsBetweenHeightsDuringRelease()
+    {
+        var io = CreateIo();
+        var source = CreateFasteningBackup(io);
+        var conveyor = new MainConveyor(io, new(), new(), BackupPlateStation.CreatePcbPlacement(io),
+            source, CreateInspectionStation(io), new UnitSettings { Inspection = false });
+        io.Initialize();
+        SetCarrier(io, InputIo.BoltFasteningHeatSink1Present, true);
+        source.Complete(source.CurrentJob);
+        var motion = (VirtualMotionService)source.Motion!.Feedback;
+        motion.MovingChanged += moving =>
+        {
+            if (!moving)
+                motion.SetAxisPosition(MotionAxis.Z, 1, homed: true);
+        };
+        var beltStarted = false;
+        io.OutputChanged += (output, on) => beltStarted |= output == OutputIo.MainConveyorRun && on;
+
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+        await Assert.ThrowsAsync<MotionInterlockException>(() => conveyor.RunAsync(stop.Token));
+        Assert.Equal(StationCylinderState.Between, source.BackupPlate);
+        Assert.False(beltStarted);
+    }
+
+    [Fact]
     public async Task TransferOwnsSourceLoweringThroughInspectionArrival()
     {
         var io = CreateIo();
@@ -1675,6 +1701,9 @@ public sealed class ConveyorTests
             CreateInspectionStation(io),
             new UnitSettings { Inspection = false });
         io.Initialize();
+        await placement.SetStopperUpAsync(true, default);
+        if (twoCarriers)
+            await fastening.SetStopperUpAsync(true, default);
         io.AutoResponseEnabled = false;
         io.SetInput(InputIo.PcbPlacementHeatSink1Present, true);
         if (twoCarriers)
@@ -1688,14 +1717,21 @@ public sealed class ConveyorTests
         var run = conveyor.RunAsync();
         try
         {
-            // Neither stopper has responded yet; both commands must already be issued.
-            await WaitForOutputAsync(io, OutputIo.PcbPlacementStopperUp, true);
-            if (twoCarriers)
-                await WaitForOutputAsync(io, OutputIo.BoltFasteningStopperUp, true);
-            io.SetInputs(
-                (InputIo.PcbPlacementStopperDown, false),
-                (InputIo.PcbPlacementStopperUp, true));
             await WaitForOutputAsync(io, OutputIo.PcbPlacementBackupPlateUp, true);
+            // S2 can seat while S1 still waits for its plate sensor.
+            if (twoCarriers)
+            {
+                await WaitForOutputAsync(io, OutputIo.BoltFasteningStopperUp, false);
+                Assert.True(fastening.CarrierSeated);
+                Assert.False(placement.CarrierSeated);
+                io.SetInputs(
+                    (InputIo.BoltFasteningStopperUp, false),
+                    (InputIo.BoltFasteningStopperDown, true));
+            }
+            else
+            {
+                Assert.Equal(StationCylinderState.Down, fastening.BackupPlate);
+            }
             io.SetInputs(
                 (InputIo.PcbPlacementBackupPlateDown, false),
                 (InputIo.PcbPlacementBackupPlateUp, true));
@@ -1706,16 +1742,12 @@ public sealed class ConveyorTests
 
             Assert.True(placement.CarrierSeated);
             Assert.False(placement.Completed);
-            Assert.False(fastening.CarrierSeated);
-            Assert.False((CreateFasteningBackup(io, seated: false).BackupPlate == StationCylinderState.Up));
+            Assert.Equal(twoCarriers, fastening.CarrierSeated);
             Assert.False(beltStarted);
 
             if (twoCarriers)
             {
                 io.AutoResponseEnabled = true;
-                Assert.True(await WaitUntilAsync(
-                    () => fastening.CarrierSeated, TimeSpan.FromSeconds(2)));
-                Assert.True(placement.CarrierSeated);
                 Assert.False(fastening.Completed);
                 Assert.False(beltStarted);
 

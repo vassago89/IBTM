@@ -100,7 +100,9 @@ public sealed class AdcBoltHead : IBoltHead
         try
         {
             var status = await Monitor.WaitForSampleAsync(after, timeout.Token);
-            while (waitForStop && status.Alarm == 0 && (status.Running || !status.Ready) && !_io.GetOutput(_start))
+            while (waitForStop && !_io.GetOutput(_start)
+                && (status.Alarm == 0 && (status.Running || !status.Ready)
+                    || status.Alarm == ForwardRunTimeout && status.Running))
                 status = await Monitor.WaitForSampleAsync(Stopwatch.GetTimestamp(), timeout.Token);
             while (expectedPreset is { } preset && status is { Alarm: 0, Running: false }
                 && (!status.Ready || status.Preset != preset)
@@ -125,7 +127,7 @@ public sealed class AdcBoltHead : IBoltHead
         {
             if (waitForStop)
                 throw new TimeoutException(
-                    UiText.Format($"ADC {_portName}/{_slaveAddress}: pickup stop timeout; RUN={Monitor.Sample?.Status?.Running}, READY={Monitor.Sample?.Status?.Ready}."));
+                    UiText.Format($"ADC {_portName}/{_slaveAddress}: motor stop timeout; RUN={Monitor.Sample?.Status?.Running}, READY={Monitor.Sample?.Status?.Ready}."));
             if (waitingForReady)
                 throw new TimeoutException(
                     UiText.Format($"ADC {_portName}/{_slaveAddress}: READY timeout after preset selection; requested preset={expectedPreset}, actual preset={Monitor.Sample?.Status?.Preset}, READY={Monitor.Sample?.Status?.Ready}; last rejection={Monitor.Sample?.Rejection ?? UiText.Get("None")}."));
@@ -332,7 +334,6 @@ public sealed class AdcBoltHead : IBoltHead
         long? resultQueuedAt = null;
         long? resultReceivedAt = null;
         Exception? failure = null;
-        var waitingForResult = false;
         var fasteningTimedOut = false;
         Exception? ioFailure = null;
         void OnFaulted(Exception exception)
@@ -523,7 +524,6 @@ public sealed class AdcBoltHead : IBoltHead
             }
             else
             {
-                waitingForResult = true;
                 try
                 {
                     finishedSample = await stopped.Task.WaitAsync(timeout.Token);
@@ -617,11 +617,10 @@ public sealed class AdcBoltHead : IBoltHead
         {
             failure = new TimeoutException(
                 UiText.Format($"ADC {_portName}/{_slaveAddress} fastening timed out after {operationTimeoutMilliseconds} ms; waiting for RUN ON then OFF / fastening result; RUN observed={runObserved}, last RUN={Monitor.Sample?.Status?.Running}; start event={started?.EventCount}, expected preset={started?.Preset}, last event={lastResult?.EventCount}, status={lastResult?.Status}, preset={lastResult?.Preset}, direction={lastResult?.Direction}, error={lastResult?.Error}; last status error={Monitor.Sample?.Error?.Message ?? Monitor.Sample?.Rejection ?? UiText.Get("None")}."));
-            if (!waitingForResult)
+            // Only the cycle deadline after START is a bolt NG. Device and operator cancellations stay separate.
+            if (dryRunMilliseconds > 0 || startedAt == long.MaxValue)
                 throw failure;
-            fasteningTimedOut = runObserved && finishedSample is null
-                && Monitor.Sample is { Status: { Running: true, Alarm: 0, Direction: AdcDirection.Fastening } running, Error: null, Rejection: null }
-                && running.Preset == started?.Preset;
+            fasteningTimedOut = true;
         }
         catch (Exception exception)
         {
@@ -699,18 +698,27 @@ public sealed class AdcBoltHead : IBoltHead
             failure ??= new InvalidOperationException(AdcControllerError.Describe(status.Alarm));
         if (failure is not null)
         {
-            return new BoltResult(false, null,
+            completed = new BoltResult(false, null,
                 Error: $"ADC {_portName}/{_slaveAddress}: {UiText.Get(failure)}")
             {
                 IsFasteningTimeout = fasteningTimedOut,
             };
+            if (fasteningTimedOut)
+                resultReceived?.Invoke(completed);
         }
+
+        if (completed is { IsFasteningTimeout: true })
+        {
+            // START OFF alone does not confirm that the driver stopped. Alarm 300 can remain latched.
+            var stoppedStatus = await WaitForStatusAsync(cancellationToken, waitForStop: true);
+            if (stoppedStatus.Alarm != ForwardRunTimeout || stoppedStatus.Running || _io.GetOutput(_start))
+                RequireReady(stoppedStatus);
+        }
+        if (completed is not null)
+            return completed;
 
         if (dryRunMilliseconds > 0)
             return new BoltResult(true, null, BoltResultSource.DryRun);
-
-        if (completed is not null)
-            return completed;
 
         throw new InvalidOperationException(UiText.Get("ADC fastening ended without a result."));
     }

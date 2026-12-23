@@ -2266,8 +2266,10 @@ public sealed class BoltFasteningTests
         }
     }
 
-    [Fact]
-    public async Task ResultTimeoutRecordsNgRaisesHeadAndContinuesToNextBolt()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ResultTimeoutRecordsNgRaisesHeadAndContinuesToNextBolt(bool noRun)
     {
         var settings = new BoltFasteningSettings
         {
@@ -2286,6 +2288,8 @@ public sealed class BoltFasteningTests
         using var pickupBus = new VirtualAdcBus();
         var pickup = CreateAdcHead(pickupBus, io, FasteningHead.Pickup, new(), 1, "Virtual", 115200);
         using var bus = new AdcControllerStub { SuppressCompletion = true };
+        if (noRun)
+            bus.RunReplies.Enqueue(false);
         IBoltHead head = CreateAdcHead(bus, io, FasteningHead.Shooting,
             new HantasSettings { FasteningTimeoutMilliseconds = 1_000 }, 1, "Virtual", 115200);
         var units = new UnitSettings();
@@ -2304,8 +2308,11 @@ public sealed class BoltFasteningTests
         await work.SeatAsync(CancellationToken.None);
         var assembly = work.GetAssembly(HeatSinkSlot.HeatSink1);
         var raisedAfterTimeout = false;
+        var loweredOnFirstBolt = false;
         io.OutputChanged += (output, on) =>
         {
+            if (output == OutputIo.ShootingHeadDown && on && bus.StartWrites == 1)
+                loweredOnFirstBolt = true;
             if (output == OutputIo.ShootBolt && on)
             {
                 io.SetInput(InputIo.ShootingTubeBoltDetected, true);
@@ -2341,6 +2348,8 @@ public sealed class BoltFasteningTests
             Assert.Equal(2, bus.StartWrites);
             var failed = assembly.ShootingBoltResults[VirtualTestSupport.BoltId(1)];
             Assert.False(failed.Success);
+            Assert.True(failed.IsFasteningTimeout);
+            Assert.Equal(!noRun, loweredOnFirstBolt);
             Assert.Null(failed.Torque);
             Assert.Null(failed.Controller);
             Assert.Contains("timed out after 1000 ms", failed.Error);

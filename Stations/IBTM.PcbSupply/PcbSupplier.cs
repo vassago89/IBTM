@@ -371,8 +371,7 @@ public sealed class PcbSupplier : AutoUnit, IPcbSupplyHandoff
                         {
                             CheckHolding();
                             carrying.Token.ThrowIfCancellationRequested();
-                            await PrepareHandoffAsync(carrying.Token, continueHandoff);
-                            continueHandoff = false;
+                            await PrepareHandoffAsync(carrying.Token);
                         }
                         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
                         {
@@ -466,13 +465,11 @@ public sealed class PcbSupplier : AutoUnit, IPcbSupplyHandoff
         }
     }
 
-    public async Task PrepareHandoffAsync(CancellationToken cancellationToken, bool resuming = false)
+    public async Task PrepareHandoffAsync(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         EnterStep(PcbSupplyState.MovingToHandoff);
-        // Only a restart at settled handoff XYZ can skip the travel move.
-        if (!resuming || RotationBlockReason is not null)
-            await MoveToRotationPositionAsync(cancellationToken);
+        await MoveToRotationPositionAsync(cancellationToken);
         var rotation = Rotation;
         if (rotation == PcbSupplyRotationState.Between)
             throw new MotionInterlockException(UiText.Get("Confirm Supply rotation feedback before moving to the handoff position."));

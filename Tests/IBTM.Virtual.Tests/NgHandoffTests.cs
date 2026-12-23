@@ -98,6 +98,36 @@ public sealed class NgHandoffTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task SeatingAlwaysCommandsXyAndUsesMotionCompletion(bool ng)
+    {
+        var system = await CreateAsync(new UnitSettings { MainConveyor = true });
+        using var motion = system.Motion;
+        var inspection = system.Inspection;
+        await inspection.Station.PrepareToReceiveAsync(default);
+        if (ng)
+            inspection.Station.Complete();
+        motion.SetAxisPosition(MotionAxis.X, 0.04, homed: true);
+        var moves = 0;
+        motion.MovingChanged += moving =>
+        {
+            Assert.True(inspection.IsBackupLowered);
+            if (moving)
+                moves++;
+            else
+                motion.SetAxisPosition(MotionAxis.X, 0.08, homed: true);
+        };
+
+        await inspection.SeatStationAsync(default);
+
+        Assert.Equal(1, moves);
+        Assert.True(inspection.Station.CarrierSeated);
+        Assert.Equal(ng ? InspectionStationState.PickingCarrier : InspectionStationState.WaitingForBackupDown,
+            inspection.NextStep);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task RearDischargeWaitsForCompletedReturnMove(bool cancelReturn)
     {
         var system = await CreateAsync(new UnitSettings { MainConveyor = true });

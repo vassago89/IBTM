@@ -606,7 +606,7 @@ public sealed class PcbSupplyHandoffTests
     [Theory]
     [InlineData(1)]
     [InlineData(2)]
-    public async Task RestartKeepsHandoffPositionOrReturnsAfterManualMovementThenStartsPickupFromPcbOne(int stoppedPcb)
+    public async Task RestartCommandsHandoffThenStartsPickupFromPcbOne(int stoppedPcb)
     {
         using var rig = new HandoffRig();
         await rig.InitializeAsync();
@@ -673,7 +673,7 @@ public sealed class PcbSupplyHandoffTests
         try
         {
             await waiting.Task.WaitAsync(restart.Token);
-            Assert.Equal(stoppedPcb == 2, moved);
+            Assert.True(moved);
             Assert.Equal(
                 (rig.Settings.HandoffPosition.X, rig.Settings.HandoffPosition.Y, rig.Settings.HandoffPosition.Z),
                 rig.Motion.Position);
@@ -748,7 +748,7 @@ public sealed class PcbSupplyHandoffTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task ColdStartResumesConfirmedHandoffWithoutMovingOrReleasingEarly(bool rotated)
+    public async Task ColdStartRepeatsHandoffMoveWithoutReleasingEarly(bool rotated)
     {
         using var rig = new HandoffRig();
         rig.Io.Initialize();
@@ -788,10 +788,11 @@ public sealed class PcbSupplyHandoffTests
         try
         {
             await waiting.Task.WaitAsync(stop.Token);
-            Assert.False(moved);
+            Assert.True(moved);
             Assert.False(changedGrip);
             Assert.Equal(rotated, unrotated);
             Assert.Equal(PcbSupplyHandoff.Holding, rig.Supplier.Handoff);
+            moved = false;
             rig.Placement.Handoff = PcbPlacementHandoff.Holding;
             await WaitUntilAsync(() => rig.Supplier.Phase == PcbSupplyState.WaitingForPlacementClear);
             Assert.True(rig.Supplier.PcbReleased);

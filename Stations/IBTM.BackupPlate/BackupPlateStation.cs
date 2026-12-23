@@ -93,16 +93,25 @@ public sealed class BackupPlateStation : INotifyPropertyChanged
 
     public bool CarrierPresent => _io.GetInput(_heatSink1) || _io.GetInput(HeatSink2Input);
 
+    private double? StoppedBackupHeight
+    {
+        get
+        {
+            if (Motion is not { } motion || motion.Axes[MotionAxis.Z].State is not
+                    { Homed: true, ServoOn: true, Alarm: false, Emergency: false, InMotion: false }
+                || motion.Position.Z is not { } position || !double.IsFinite(position))
+                return null;
+            return position;
+        }
+    }
+
     public StationCylinderState BackupPlate
     {
         get
         {
-            if (Motion is { } motion)
+            if (Motion is not null)
             {
-                if (_settings!.ValidationError is not null
-                    || motion.Axes[MotionAxis.Z].State is not
-                        { Homed: true, ServoOn: true, Alarm: false, Emergency: false, InMotion: false }
-                    || motion.Position.Z is not { } position || !double.IsFinite(position))
+                if (_settings!.ValidationError is not null || StoppedBackupHeight is not { } position)
                     return StationCylinderState.Between;
                 if (Math.Abs(position - _settings.FasteningHeight!.Value) <= _settings.PositionTolerance)
                     return StationCylinderState.Up;
@@ -201,6 +210,8 @@ public sealed class BackupPlateStation : INotifyPropertyChanged
         if (!CarrierPresent)
             throw new MotionInterlockException(UiText.Format(
                 $"{UiText.Get("Backup")}: carrier not detected after raising the backup plate."));
+        if (BackupPlate != StationCylinderState.Up)
+            throw new MotionInterlockException(UiText.Get("Confirm backup up before lowering the stopper"));
         await SetStopperUpAsync(false, cancellationToken);
     }
 
@@ -219,8 +230,8 @@ public sealed class BackupPlateStation : INotifyPropertyChanged
         var status = Motion!;
         status.RefreshMonitorFeedback();
         status.RefreshControlFeedback();
-        if (BackupPlate != (up ? StationCylinderState.Up : StationCylinderState.Down))
-            throw new MotionInterlockException(UiText.Get("S2 backup did not reach the target height"));
+        if (StoppedBackupHeight is null)
+            throw new MotionInterlockException(UiText.Get("Check S2 backup Z stop and axis feedback"));
     }
 
     private void OnMotionChanged(object? sender, PropertyChangedEventArgs args)

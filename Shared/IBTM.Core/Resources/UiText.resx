@@ -3478,7 +3478,9 @@ Supply: PCB 1, travel Z</value>
   <data name="transfer height" xml:space="preserve"><value>Transfer height</value></data>
   <data name="home speed (mm/s)" xml:space="preserve"><value>Home speed (mm/s)</value></data>
   <data name="pulses / mm" xml:space="preserve"><value>Pulses / mm</value></data>
-  <data name="s2 backup did not reach the target height" xml:space="preserve"><value>S2 backup did not reach the target height</value></data>
+  <data name="check s2 backup z stop and axis feedback" xml:space="preserve"><value>Check S2 backup Z stop and axis feedback</value></data>
+  <data name="confirm backup up before lowering the stopper" xml:space="preserve"><value>Confirm backup up before lowering the stopper</value></data>
+  <data name="confirm source backup down before starting the conveyor" xml:space="preserve"><value>Confirm source backup down before starting the conveyor</value></data>
   <data name="backup height (mm)" xml:space="preserve"><value>Backup height (mm)</value></data>
   <data name="raise fastening heads and pickup table" xml:space="preserve"><value>Raise fastening heads and pickup table</value></data>
   <data name="ip address" xml:space="preserve"><value>IP address</value></data>
@@ -3599,7 +3601,6 @@ Supply: PCB 1, travel Z</value>
   <data name="waiting for s3 backup down" xml:space="preserve"><value>Waiting for S3 backup down</value></data>
   <data name="check the s3 pickup position and raise the lvdt." xml:space="preserve"><value>Check the S3 pickup position and raise the LVDT.</value></data>
   <data name="to resume ng transfer, confirm pickup up, gripper closed, s3 empty and main conveyor stopped." xml:space="preserve"><value>To resume NG transfer, confirm pickup up, gripper closed, S3 empty and main conveyor stopped.</value></data>
-  <data name="check the inspection waiting position and raise the lvdt." xml:space="preserve"><value>Check the inspection waiting position and raise the LVDT.</value></data>
   <data name="stop inspection xy and raise the lvdt before lifting the s3 backup." xml:space="preserve"><value>Stop inspection XY and raise the LVDT before lifting the S3 backup.</value></data>
   <data name="check the stopped conveyor, s3 carrier and raised pickup." xml:space="preserve"><value>Check the stopped conveyor, S3 carrier and raised pickup.</value></data>
   <data name="confirm the conveyor is stopped and the s3 stopper is up before lowering the backup." xml:space="preserve"><value>Confirm the conveyor is stopped and the S3 stopper is up before lowering the backup.</value></data>
@@ -3706,8 +3707,8 @@ Supply: PCB 1, travel Z</value>
   <data name="adc {0}/{1} status monitor is disconnected." xml:space="preserve">
     <value>ADC {0}/{1} status monitor is disconnected.</value>
   </data>
-  <data name="adc {0}/{1}: pickup stop timeout; run={2}, ready={3}." xml:space="preserve">
-    <value>ADC {0}/{1}: pickup stop timeout; RUN={2}, READY={3}.</value>
+  <data name="adc {0}/{1}: motor stop timeout; run={2}, ready={3}." xml:space="preserve">
+    <value>ADC {0}/{1}: motor stop timeout; RUN={2}, READY={3}.</value>
   </data>
   <data name="adc {0}/{1}: ready timeout after preset selection; requested preset={2}, actual preset={3}, ready={4}; last rejection={5}." xml:space="preserve">
     <value>ADC {0}/{1}: READY timeout after preset selection; requested preset={2}, actual preset={3}, READY={4}; last rejection={5}.</value>

@@ -1290,12 +1290,20 @@ public sealed class AdcBoltHeadTests
     }
 
     [Fact]
-    public async Task MissingResultRecordsNgOnlyAfterIoStop()
+    public async Task FasteningTimeoutRecordsNgButCannotContinueWithRunStillOn()
     {
         using var bus = new AdcControllerStub { SuppressCompletion = true, StopPollsRemaining = -1 };
-        var (io, head) = Create(bus, new() { FasteningTimeoutMilliseconds = 60 });
+        var (io, head) = Create(bus, new()
+        {
+            FasteningTimeoutMilliseconds = 100, StatusPollMilliseconds = 10, ResponseTimeoutMilliseconds = 100,
+        });
         await head.SelectPresetAsync(1);
-        var result = await head.TightenAsync();
+        BoltResult? result = null;
+        var stopError = await Assert.ThrowsAsync<TimeoutException>(() =>
+            head.TightenAsync(resultReceived: received => result = received));
+        Assert.Contains("motor stop timeout", stopError.Message);
+        Assert.NotNull(result);
+        Assert.True(result.IsFasteningTimeout);
         Assert.False(result.Success);
         Assert.Null(result.Torque);
         Assert.Null(result.Controller);
@@ -1422,21 +1430,27 @@ public sealed class AdcBoltHeadTests
         }
     }
 
-    [Fact]
-    public async Task HeadCommandTimeoutStillFailsAndTurnsStartOff()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task FasteningDeadlineCancelsMotionAndReturnsNgAfterRunOff(bool duringApproach)
     {
-        using var bus = new AdcControllerStub { SuppressCompletion = true };
+        using var bus = new AdcControllerStub { SuppressCompletion = true, StopPollsRemaining = 2 };
         var (io, head) = Create(bus, new() { StatusPollMilliseconds = 10, FasteningTimeoutMilliseconds = 200 });
         await head.SelectPresetAsync(1);
-        var fed = false;
-        await Assert.ThrowsAsync<TimeoutException>(() => head.TightenAsync(
-            feedAsync: token =>
-            {
-                fed = true;
-                return Task.Delay(Timeout.Infinite, token);
-            }));
-        Assert.True(fed);
+        var moving = false;
+        Task MoveAsync(CancellationToken token)
+        {
+            moving = true;
+            return Task.Delay(Timeout.Infinite, token);
+        }
+        var result = await head.TightenAsync(
+            feedAsync: duringApproach ? null : MoveAsync, approachAsync: duringApproach ? MoveAsync : null);
+        Assert.True(moving);
+        Assert.True(result.IsFasteningTimeout);
+        Assert.True(result.IsNg);
         Assert.False(io.GetOutput(OutputIo.PickupBoltStart));
+        Assert.False(bus.Running);
         Assert.Equal(0, bus.ResultReads);
     }
 

@@ -507,7 +507,7 @@ public readonly record struct TorqueDisplay(
             var value = maximum - random.NextDouble() * 0.1;
 
             return ExceededMaximum is { }
-                    ? $"{value:0.###}"
+                    ? $"{value:0.##}"
                     : Result?.CompensatedTorque?.ToString("0.##");
         }
     }

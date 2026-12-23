@@ -90,6 +90,7 @@ public sealed class InspectionStation : AutoUnit, INgCarrierTransferFeedback
         _visionGate = new(1, 1);
         camera.LiveViewFailed += OnCameraLiveViewFailed;
         station.Changed += NotifyChanged;
+        motion.MovingChanged += OnGantryMovingChanged;
         motion.StateChanged += NotifyChanged;
         ngConveyor.AttachTransfer(this);
         ngConveyor.Changed += NotifyChanged;
@@ -189,6 +190,12 @@ public sealed class InspectionStation : AutoUnit, INgCarrierTransferFeedback
 
     // Only a carrier already seated outside this pickup sequence needs a restart position check.
     public bool IsPickupPositioningRequired => !ReferenceEquals(_ngPickupJob, Station.CurrentJob) && !IsAtCarrierPickup;
+
+    private void OnGantryMovingChanged(bool moving)
+    {
+        if (moving)
+            _ngPickupJob = null;
+    }
 
     public bool IsAtInspectionPosition
     {
@@ -307,6 +314,7 @@ public sealed class InspectionStation : AutoUnit, INgCarrierTransferFeedback
             return;
         try
         {
+            _ngPickupJob = null;
             BeginRun();
             while (!cancellationToken.IsCancellationRequested)
             {

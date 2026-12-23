@@ -450,7 +450,7 @@ public sealed class MainConveyor : AutoUnit
         var preparation = new List<Task>(3);
         if (!_placement.CarrierPresent && _placement.BackupPlate != StationCylinderState.Down)
             preparation.Add(_placement.SetBackupPlateUpAsync(false, cancellationToken));
-        if (!_fastening.CarrierPresent && _fastening.BackupPlate != StationCylinderState.Down)
+        if (!_fastening.CarrierPresent)
             preparation.Add(_fastening.SetBackupPlateUpAsync(false, cancellationToken));
         if (_inspection.IsReceiveAllowed && _inspection.Station.BackupPlate != StationCylinderState.Down)
             preparation.Add(_inspection.Station.SetBackupPlateUpAsync(false, cancellationToken));
@@ -554,6 +554,8 @@ public sealed class MainConveyor : AutoUnit
                 }
                 destination.Changed += ObserveArrival;
                 ObserveArrival();
+                if (source is not null && source.BackupPlate != StationCylinderState.Down)
+                    throw new MotionInterlockException(UiText.Get("Confirm source backup down before starting the conveyor"));
                 StartMotor(transfer.Token);
                 try
                 {

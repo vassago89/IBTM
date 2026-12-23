@@ -206,7 +206,8 @@ public sealed class PcbPlacer : AutoUnit, IPcbPlacementHandoff
     }
 
     public async Task RunAsync(
-        CancellationToken cancellationToken = default, HeatSinkSlot? heldTarget = null)
+        CancellationToken cancellationToken = default, HeatSinkSlot? heldTarget = null,
+        bool standbyCompleted = false)
     {
         if (cancellationToken.IsCancellationRequested)
             return;
@@ -219,7 +220,7 @@ public sealed class PcbPlacer : AutoUnit, IPcbPlacementHandoff
         }
         _runTargets = null;
         Phase = heldTarget is not null ? PcbPlacementState.PlacingPcb
-            : _units.PcbPlacement ? PcbPlacementState.Retracting
+            : _units.PcbPlacement && !standbyCompleted ? PcbPlacementState.Retracting
             : PcbPlacementState.WaitingForCarrier;
         using var operation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         void CheckCarrier()
@@ -240,7 +241,7 @@ public sealed class PcbPlacer : AutoUnit, IPcbPlacementHandoff
                     throw new MotionInterlockException(UiText.Get("Check the held PCB and the remaining placement target at S1."));
                 await ExecuteStepAsync(PcbPlacementState.PlacingPcb, target, operation.Token);
             }
-            else if (_units.PcbPlacement)
+            else if (_units.PcbPlacement && !standbyCompleted)
             {
                 await MoveToStandbyAsync(TargetHeatSink ?? HeatSinkSlot.HeatSink1, operation.Token);
                 EnterStep(PcbPlacementState.WaitingForCarrier);

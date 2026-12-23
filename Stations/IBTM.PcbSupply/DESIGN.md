@@ -77,7 +77,7 @@ uses the shared manual-output safety conditions without this coordinate restrict
 
 Each unit owns its sequence enum and advances its process stage after the commanded operation completes.
 START uses grip and rotation feedback to decide whether to resume a handoff.
-The current XYZ determines whether the handoff move is still needed.
+Supply repeats the handoff move when it alone holds the PCB.
 Pickup slot selection always starts at PCB 1.
 Handoff readiness uses the completed sequence stage and current axis, rotation and grip feedback.
 It does not store or continuously compare a handoff coordinate snapshot. Axis faults make it unavailable;
@@ -160,8 +160,10 @@ control remains available. TEST OFF followed by ON starts the next carrier.
 
 START can resume forward travel with a secured PCB, settled ready axes and
 either confirmed rotation endpoint. Supply keeps the grip and fixer unchanged.
-Away from handoff XYZ it follows Travel Z -> handoff XY -> handoff Z.
-At handoff XYZ (within 0.05 mm on each axis) it skips the axis moves.
+When Supply alone holds the PCB and Placement is enabled, START first moves
+Placement to standby with Supply stopped. Once Placement finishes and Supply
+still holds the PCB, Supply commands Travel Z -> handoff XY -> handoff Z
+even if the current coordinates are close to handoff.
 If still Rotated, it returns to Unrotated there. Placement sees `Holding`
 only after this step. Supply releases the PCB only after Placement confirms receipt.
 If both units are holding the PCB at START, release requires the current Supply
