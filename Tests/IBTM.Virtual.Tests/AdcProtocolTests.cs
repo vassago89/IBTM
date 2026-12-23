@@ -664,7 +664,7 @@ public sealed class AdcProtocolTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task HCommReadinessResetAndFasteningUseReadsWithout4002(bool rejectStatus)
+    public async Task HCommReadinessResetAndFasteningOnlyWriteAlarmResetAfterIoPulse(bool rejectStatus)
     {
         using var transport = new HCommTransportStub(1);
         var settings = new HantasSettings { PresetSettleMilliseconds = 0 };
@@ -677,6 +677,8 @@ public sealed class AdcProtocolTests
         var rejectionSent = false;
         var resultReads = 0;
         var resetEdges = new List<bool>();
+        var resetWritten = false;
+        var statusAfterReset = false;
         io.OutputChanged += (output, value) =>
         {
             if (output == OutputIo.PickupBoltReset)
@@ -691,6 +693,16 @@ public sealed class AdcProtocolTests
                     break;
                 var request = await nextRequest;
                 nextRequest = null;
+                if (request[1] == (byte)AdcFunctionCode.WriteSingleRegister)
+                {
+                    Assert.Equal(new[] { true, false }, resetEdges);
+                    Assert.False(io.GetOutput(OutputIo.PickupBoltStart));
+                    Assert.False(resetWritten);
+                    Assert.Equal(AdcRtuFrame.Build(1, AdcFunctionCode.WriteSingleRegister, [0x0F, 0xA0, 0, 1]), request);
+                    resetWritten = true;
+                    transport.Receive(request);
+                    continue;
+                }
                 Assert.Equal((byte)AdcFunctionCode.ReadInputRegisters, request[1]);
                 var address = BinaryPrimitives.ReadUInt16BigEndian(request.AsSpan(2));
                 var count = BinaryPrimitives.ReadUInt16BigEndian(request.AsSpan(4));
@@ -698,6 +710,7 @@ public sealed class AdcProtocolTests
                 if (address == 3303)
                 {
                     Assert.Equal(7, count);
+                    statusAfterReset = resetWritten;
                     if (feedStarted && rejectStatus && !rejectionSent)
                     {
                         transport.Receive(Convert.FromHexString("0184030301"));
@@ -707,7 +720,10 @@ public sealed class AdcProtocolTests
                         continue;
                     }
                     var running = io.GetOutput(OutputIo.PickupBoltStart) && !feedStarted;
-                    words = [1, 0, 0, (ushort)(running ? 0 : 1), (ushort)(running ? 1 : 0), 0, 0];
+                    // Alarm 125 persists through the I/O pulse until the serial reset.
+                    words = resetWritten
+                        ? [1, 0, 0, (ushort)(running ? 0 : 1), (ushort)(running ? 1 : 0), 0, 0]
+                        : [1, 0, 0, 0, 0, 125, 0];
                 }
                 else
                 {
@@ -729,9 +745,11 @@ public sealed class AdcProtocolTests
             }
             await operation;
         }
-        await ServeUntilAsync(head.CheckReadyAsync());
+        await ServeUntilAsync(Assert.ThrowsAsync<InvalidOperationException>(() => head.CheckReadyAsync()));
+        Assert.Equal((ushort)125, head.Monitor.Sample?.Status?.Alarm);
         await ServeUntilAsync(head.ResetAsync());
         Assert.Equal(new[] { true, false }, resetEdges);
+        Assert.True(statusAfterReset);
         await ServeUntilAsync(head.SelectPresetAsync(1));
         using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(3));
         var cycle = head.TightenAsync(stop.Token, async token =>

@@ -3058,7 +3058,7 @@ public sealed class BoltFasteningTests
             Assert.True(work.Completed, run.Exception?.ToString());
             Assert.True(raisedAfterResult);
             Assert.Equal(2, bus.StartWrites);
-            Assert.Equal(fasteningNg || dryRun ? 0 : 1, bus.ResetWrites);
+            Assert.Equal(fasteningNg || dryRun ? 0 : 2, bus.ResetWrites);
             Assert.Equal(2, bus.StopWrites);
             Assert.Equal(2, assembly.ShootingBoltResults.Count);
             Assert.True(io.GetOutput(OutputIo.ShootingBoltPreset2));

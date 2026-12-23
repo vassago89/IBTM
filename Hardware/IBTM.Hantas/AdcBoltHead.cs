@@ -63,6 +63,13 @@ public sealed class AdcBoltHead : IBoltHead
 
     public AdcStatusMonitor Monitor => _bus.Monitor;
 
+    private async Task StartMonitorAsync(CancellationToken cancellationToken)
+    {
+        _bus.Open(_portName, _baudRate, _slaveAddress);
+        Monitor.IntervalMilliseconds = _connection.StatusPollMilliseconds;
+        await Monitor.StartAsync(_slaveAddress, cancellationToken);
+    }
+
     public async Task CheckReadyAsync(CancellationToken cancellationToken = default, bool waitForStop = false)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -84,9 +91,7 @@ public sealed class AdcBoltHead : IBoltHead
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(responseTimeoutMilliseconds);
         // Wait for the shared acquisition loop, never issue a second status query here.
         var after = Stopwatch.GetTimestamp();
-        _bus.Open(_portName, _baudRate, _slaveAddress);
-        Monitor.IntervalMilliseconds = _connection.StatusPollMilliseconds;
-        await Monitor.StartAsync(_slaveAddress, cancellationToken);
+        await StartMonitorAsync(cancellationToken);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(TimeSpan.FromMilliseconds(
             (long)responseTimeoutMilliseconds * _connection.ReadAttempts + Monitor.IntervalMilliseconds));
@@ -190,9 +195,7 @@ public sealed class AdcBoltHead : IBoltHead
         _io.CheckReady();
         if (_io.GetOutput(_start))
             throw new InvalidOperationException(UiText.Get("Turn START OFF before reading preset settings."));
-        _bus.Open(_portName, _baudRate, _slaveAddress);
-        Monitor.IntervalMilliseconds = _connection.StatusPollMilliseconds;
-        await Monitor.StartAsync(_slaveAddress, cancellationToken);
+        await StartMonitorAsync(cancellationToken);
         // ADC presets occupy 15 holding registers; the last is torque compensation (%).
         var registers = await Monitor.EnqueueAsync(
             token => _bus.ReadRegistersAsync(_slaveAddress, AdcFunctionCode.ReadHoldingRegisters,
@@ -227,6 +230,20 @@ public sealed class AdcBoltHead : IBoltHead
         }
         if (failure is not null)
             ExceptionDispatchInfo.Throw(failure);
+
+        cancellationToken.ThrowIfCancellationRequested();
+        _io.CheckReady();
+        await StartMonitorAsync(cancellationToken);
+        await Monitor.EnqueueAsync(async token =>
+        {
+            const ushort address = (ushort)AdcRemoteRegister.AlarmReset;
+            _logger.LogInformation("ADC {Port}/{Slave}: I/O RESET OFF, writing Modbus alarm reset {Address}=1.",
+                _portName, _slaveAddress, address);
+            await _bus.WriteRegisterAsync(_slaveAddress, address, 1, token);
+            return true;
+        }, cancellationToken);
+        _logger.LogInformation("ADC {Port}/{Slave}: Modbus alarm reset acknowledged, checking READY and alarm.",
+            _portName, _slaveAddress);
         await CheckReadyAsync(cancellationToken);
     }
 

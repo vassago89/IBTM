@@ -1474,7 +1474,7 @@ public sealed class AdcBoltHeadTests
     }
 
     [Fact]
-    public async Task ControllerErrorRecordsNgThenPulsesIoResetBeforeNextBolt()
+    public async Task ControllerErrorRecordsNgThenResetsByIoAndModbusBeforeNextBolt()
     {
         using var bus = new AdcControllerStub { ResultStatus = AdcEventStatus.Error, ResultError = 125 };
         var (io, head) = Create(bus);
@@ -1495,7 +1495,8 @@ public sealed class AdcBoltHeadTests
         Assert.True(edges[0].On);
         Assert.False(edges[1].On);
         Assert.True(edges[1].Time - edges[0].Time >= 90);
-        Assert.Equal(1, bus.ResetWrites);
+        Assert.Equal(2, bus.ResetWrites);
+        Assert.Equal(((ushort)4000, (ushort)1), Assert.Single(bus.RegisterWrites));
         Assert.Equal((ushort)0, head.Monitor.Sample?.Status!.Alarm);
         Assert.True(head.Monitor.Sample?.Status?.Ready);
         Assert.True(bus.StatusReads >= 5); // Shared monitoring includes RUN transitions.
@@ -1531,13 +1532,27 @@ public sealed class AdcBoltHeadTests
     [InlineData(true)]
     public async Task ResetWithoutClearedAlarmAndReadyBlocksNextStart(bool alarmClears)
     {
-        using var bus = new AdcControllerStub { CurrentAlarm = 42, ResetPollsRemaining = alarmClears ? 0 : -1, NotReady = alarmClears };
+        using var bus = new AdcControllerStub { CurrentAlarm = 125, ResetPollsRemaining = alarmClears ? 0 : -1, NotReady = alarmClears };
         var (io, head) = Create(bus, new() { ResponseTimeoutMilliseconds = 60 });
         await Assert.ThrowsAsync<InvalidOperationException>(() => head.ResetAsync());
-        Assert.Equal(1, bus.StatusReads);
-        Assert.Equal(1, bus.ResetWrites);
+        Assert.True(bus.StatusReads >= 2);
+        Assert.Equal(2, bus.ResetWrites);
         Assert.Equal(0, bus.StartWrites);
         Assert.False(io.GetOutput(OutputIo.PickupBoltReset));
+    }
+
+    [Fact]
+    public async Task ModbusResetFailureIsReportedEvenWhenIoClearedAlarm()
+    {
+        var failure = new IOException("Alarm reset rejected.");
+        using var bus = new AdcControllerStub { CurrentAlarm = 125, RegisterWriteFailure = (4000, 1, failure) };
+        var (io, head) = Create(bus, head: FasteningHead.Shooting);
+
+        Assert.Same(failure, await Assert.ThrowsAsync<IOException>(() => head.ResetAsync()));
+        Assert.Single(bus.RegisterWrites);
+        Assert.Equal(0, bus.CurrentAlarm);
+        Assert.False(io.GetOutput(OutputIo.ShootingBoltReset));
+        Assert.False(io.GetOutput(OutputIo.ShootingBoltStart));
     }
 
     [Fact]
@@ -1560,6 +1575,7 @@ public sealed class AdcBoltHeadTests
 
         Assert.Equal(new[] { true, false }, resetAttempts);
         Assert.Equal(new Exception[] { onFailure, offFailure }, error.InnerExceptions);
+        Assert.Empty(bus.RegisterWrites);
         Assert.Equal(0, bus.StartWrites);
         Assert.Equal(0, bus.StatusReads);
     }
@@ -1575,6 +1591,7 @@ public sealed class AdcBoltHeadTests
         stop.Cancel();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => reset);
         Assert.False(io.GetOutput(OutputIo.PickupBoltReset));
+        Assert.Empty(bus.RegisterWrites);
         Assert.Equal(0, bus.StartWrites);
     }
 
@@ -1759,7 +1776,6 @@ public sealed class AdcBoltHeadTests
             Assert.False(io.GetOutput(OutputIo.PickupBoltStart));
             Assert.Equal(1, bus.StartWrites);
             Assert.Equal(1, bus.ResultReads);
-            Assert.Equal(resetAlarm ? 1 : 0, bus.ResetWrites);
             if (cancel)
             {
                 stop.Cancel();
@@ -1775,12 +1791,13 @@ public sealed class AdcBoltHeadTests
             {
                 bus.ReportedPreset = null;
                 await selecting;
+                Assert.Equal(resetAlarm ? 2 : 0, bus.ResetWrites);
                 Assert.Equal((ushort)1, head.Monitor.Sample!.Status!.Preset);
                 var final = await head.TightenAsync();
                 Assert.True(final.Success);
                 Assert.Equal((ushort)1, final.Controller!.Preset);
                 Assert.Equal(2, bus.StartWrites);
-                Assert.Equal(resetAlarm ? 1 : 0, bus.ResetWrites);
+                Assert.Equal(resetAlarm ? 2 : 0, bus.ResetWrites);
                 return;
             }
             await Assert.ThrowsAsync<InvalidOperationException>(() => head.TightenAsync());

@@ -495,7 +495,7 @@ public partial class AdcProtocolViewModel : ObservableObject, IDisposable
             _operationCancellation = operation;
             RefreshControls();
             await ConnectedHead.ResetAsync(operation.Token);
-            ResultMessage = UiText.Get("I/O reset confirmed");
+            ResultMessage = UiText.Get("READY after I/O and Modbus reset");
         }
         catch (Exception exception)
         {

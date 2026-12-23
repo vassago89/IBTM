@@ -798,8 +798,8 @@ Operation failed Check controller status</value>
   <data name="i/o mapping" xml:space="preserve">
     <value>I/O mapping</value>
   </data>
-  <data name="i/o reset confirmed" xml:space="preserve">
-    <value>I/O reset confirmed</value>
+  <data name="ready after i/o and modbus reset" xml:space="preserve">
+    <value>READY after I/O and Modbus reset</value>
   </data>
   <data name="i2c 오류 · 드라이버 파라미터 읽기 실패" xml:space="preserve">
     <value>I2C error: driver parameter read failed</value>

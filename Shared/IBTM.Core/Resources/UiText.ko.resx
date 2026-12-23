@@ -798,8 +798,8 @@
   <data name="i/o mapping" xml:space="preserve">
     <value>I/O 매핑</value>
   </data>
-  <data name="i/o reset confirmed" xml:space="preserve">
-    <value>I/O 리셋 확인</value>
+  <data name="ready after i/o and modbus reset" xml:space="preserve">
+    <value>I/O 및 통신 리셋 후 READY 확인</value>
   </data>
   <data name="i2c 오류 · 드라이버 파라미터 읽기 실패" xml:space="preserve">
     <value>I2C 오류 · 드라이버 파라미터 읽기 실패</value>
