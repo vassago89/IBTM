@@ -29,8 +29,7 @@ public sealed record DoorSensorDisplay(string Name, IoInputStatus Input);
 public sealed record StartBlockNotice(string Text, StartArea? Area = null, Guid? BoltId = null);
 
 public sealed record InspectionBoltRow(
-    string Name, string? TorqueText, string? FasteningVerdict, double Height, string HeightVerdict,
-    bool IsMaximumTorqueExceeded = false);
+    string Name, TorqueDisplay Torque, string? FasteningVerdict, double Height, string HeightVerdict);
 
 public sealed partial class InspectionPcbPanel : ObservableObject
 {
@@ -238,6 +237,7 @@ public partial class OperationViewModel : ObservableObject
         fastening.Changed += OnBoltFasteningChanged;
         fastening.StepChanged += OnBoltFasteningChanged;
         inspectionStation.Motion.PropertyChanged += OnInspectionGantryMotionChanged;
+        signals.Inputs[InputIo.NgCarrierDetected].PropertyChanged += OnInspectionGantryMotionChanged;
         foreach (var axis in inspectionStation.Motion.Axes.Values)
             axis.PropertyChanged += OnInspectionGantryMotionChanged;
         conveyor.Changed += OnMainConveyorChanged;
@@ -327,8 +327,17 @@ public partial class OperationViewModel : ObservableObject
 
     public Point? PickupHeadMapPosition => ToolPosition(Fastening.Motion, _toolMaps.Pickup);
     public Point? ShootingHeadMapPosition => ToolPosition(Fastening.Motion, _toolMaps.Shooting);
-    public Point? InspectionCameraMapPosition => ToolPosition(Inspection.Motion, _toolMaps.Camera);
-    public Point? NgPickupMapPosition => ToolPosition(Inspection.Motion, _toolMaps.Gripper);
+
+    public InspectionToolPositions InspectionTools
+    {
+        get
+        {
+            if (!Inspection.Motion.XyHomed)
+                return default;
+            return _map.GetInspectionPositions(Inspection.Motion.Position, _toolMaps.Camera, _toolMaps.Gripper,
+                Signals.Inputs[InputIo.NgCarrierDetected].IsOn);
+        }
+    }
 
     private static Point? ToolPosition(MotionStatus motion, Matrix? map)
     {
@@ -1210,11 +1219,8 @@ public partial class OperationViewModel : ObservableObject
 
         if (e.PropertyName is nameof(MotionStatus.IsMoving) or nameof(AxisStatus.State))
             OnInspectionChanged();
-        if (e.PropertyName is nameof(MotionStatus.Position) or nameof(MotionStatus.XyHomed))
-        {
-            OnPropertyChanged(nameof(InspectionCameraMapPosition));
-            OnPropertyChanged(nameof(NgPickupMapPosition));
-        }
+        if (e.PropertyName is nameof(MotionStatus.Position) or nameof(MotionStatus.XyHomed) or nameof(IoInputStatus.IsOn))
+            OnPropertyChanged(nameof(InspectionTools));
     }
 
     private void OnMachineStateChanged(object? sender, PropertyChangedEventArgs e)
@@ -1319,8 +1325,7 @@ public partial class OperationViewModel : ObservableObject
         OnPropertyChanged(nameof(PcbPlacementMapPosition));
         OnPropertyChanged(nameof(PickupHeadMapPosition));
         OnPropertyChanged(nameof(ShootingHeadMapPosition));
-        OnPropertyChanged(nameof(InspectionCameraMapPosition));
-        OnPropertyChanged(nameof(NgPickupMapPosition));
+        OnPropertyChanged(nameof(InspectionTools));
     }
 
     // Devices expose Changed events; notifying their property also refreshes nested XAML bindings.
@@ -1445,8 +1450,8 @@ public partial class OperationViewModel : ObservableObject
                 { Source: BoltResultSource.DryRun } => "NG",
                 _ => result.Success ? "OK" : "NG",
             };
-            rows.Add(new(layout.GetBoltName(bolt.Id), result?.TorqueText, verdict,
-                height.Height, height.Success ? "OK" : "NG", result?.IsMaximumTorqueExceeded == true));
+            rows.Add(new(layout.GetBoltName(bolt.Id), new(result, _fasteningSettings, layout, bolt.Id), verdict,
+                height.Height, height.Success ? "OK" : "NG"));
         }
 
         panel.Barcode = BarcodeText(assembly);

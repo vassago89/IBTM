@@ -20,7 +20,7 @@ public sealed class HeatSinkAssemblyTests
         assembly.CompleteFastening();
         Assert.Equal(AssemblyResult.Ng, assembly.FasteningResult);
         Assert.Equal("NG", new FasteningResumeRow(ipm, "IPM 1", assembly.HeatSink, FasteningHead.Pickup, final).Status);
-        var row = new PcbBoltResultView(ipm, 1, FasteningHead.Pickup, final, null);
+        var row = new PcbBoltResultView(ipm, 1, FasteningHead.Pickup, final, null, new());
         Assert.Equal("NG", row.Verdict);
         Assert.Equal("OK", row.StageVerdict);
 

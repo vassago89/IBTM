@@ -38,8 +38,6 @@ public sealed record BoltResult(
     public FasteningHead? ToolHead { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public double? ZFeedDistance { get; init; }
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public double? MaximumTorque { get; init; }
     [JsonIgnore]
     public bool IsFasteningTimeout { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
@@ -64,14 +62,6 @@ public sealed record BoltResult(
 
     [JsonIgnore]
     public double? CompensatedTorque => Torque * Controller?.TorqueCompensationPercent / 100.0;
-
-    // ADC reports hundredths and compensation is an integer percentage.
-    [JsonIgnore]
-    public bool IsMaximumTorqueExceeded => CompensatedTorque is { } torque && Math.Round(torque, 4) > MaximumTorque;
-
-    [JsonIgnore]
-    public string? TorqueText => IsMaximumTorqueExceeded
-        ? $">{MaximumTorque:0.00############}" : CompensatedTorque?.ToString("0.###");
 
     [JsonIgnore]
     public double? MeasuredTurns => Source == BoltResultSource.Controller

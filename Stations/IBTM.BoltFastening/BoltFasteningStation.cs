@@ -803,7 +803,6 @@ public sealed class BoltFasteningStation : AutoUnit
                                 result = received with
                                 {
                                     Stage = stage,
-                                    MaximumTorque = isPreliminary ? bolt.PreliminaryMaximumTorque : bolt.MaximumTorque,
                                     IsPreliminaryNgExcluded = isPreliminary && _settings.PickupFinalResultOnly && !approachPending
                                         && (received.IsFasteningTimeout
                                             || received.Controller?.StatusCode == (ushort)AdcEventStatus.FasteningNg),
@@ -917,9 +916,8 @@ public sealed class BoltFasteningStation : AutoUnit
                                     && completed.CompensatedTorque >= adc.CompensatedTargetTorque)
                                 {
                                     _log?.LogInformation(
-                                        "Bolt {Bolt} {Stage}: ADC 335, program OK, torque={Torque}, target={Target}, maximum={Maximum}, exceeded={Exceeded}.",
-                                        bolt.Id, stage, completed.CompensatedTorque, adc.CompensatedTargetTorque,
-                                        completed.MaximumTorque, completed.IsMaximumTorqueExceeded);
+                                        "Bolt {Bolt} {Stage}: ADC 335, program OK, torque={Torque}, target={Target}.",
+                                        bolt.Id, stage, completed.CompensatedTorque, adc.CompensatedTargetTorque);
                                     completed = completed with { Success = true, IsPreliminaryNgExcluded = false };
                                     result = completed;
                                 }

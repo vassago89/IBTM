@@ -139,13 +139,13 @@
             </StackPanel>
 
         </Canvas>
-        <Canvas Panel.ZIndex="20" IsHitTestVisible="False" ClipToBounds="True">
-            <Grid Tag="{Binding NgPickupMapPosition}" Style="{StaticResource MovingToolStyle}"
+        <Canvas Panel.ZIndex="20" IsHitTestVisible="False">
+            <Grid Tag="{Binding InspectionTools.Gripper}" Style="{StaticResource MovingToolStyle}"
                 Width="{StaticResource CarrierWidth}" Height="{StaticResource CarrierHeight}"
                 Canvas.Left="{x:Static ui:MachineDiagramLayout.GripperLeft}" Canvas.Top="{x:Static ui:MachineDiagramLayout.GripperTop}">
                 <Grid.RenderTransform>
-                    <TranslateTransform X="{Binding NgPickupMapPosition.X, FallbackValue=0}"
-                        Y="{Binding NgPickupMapPosition.Y, FallbackValue=0}"/>
+                    <TranslateTransform X="{Binding InspectionTools.Gripper.X, FallbackValue=0}"
+                        Y="{Binding InspectionTools.Gripper.Y, FallbackValue=0}"/>
                 </Grid.RenderTransform>
                 <ui:CarrierView Opacity="0.55"
                     Visibility="{Binding Signals.Inputs[NgCarrierDetected].IsOn, Converter={StaticResource BoolToVis}, FallbackValue=Collapsed}"/>
@@ -157,16 +157,27 @@
                     <TextBlock Text="{ui:Text 'NG Pick'}" Style="{StaticResource MovingToolLabelStyle}" VerticalAlignment="Center"/>
                 </Grid>
             </Grid>
-            <Grid Tag="{Binding InspectionCameraMapPosition}" Style="{StaticResource MovingToolStyle}">
+            <Grid Tag="{Binding InspectionTools.Camera}" Style="{StaticResource MovingToolStyle}">
                 <Grid.RenderTransform>
-                    <TranslateTransform X="{Binding InspectionCameraMapPosition.X, FallbackValue=0}"
-                        Y="{Binding InspectionCameraMapPosition.Y, FallbackValue=0}"/>
+                    <TranslateTransform X="{Binding InspectionTools.Camera.X, FallbackValue=0}"
+                        Y="{Binding InspectionTools.Camera.Y, FallbackValue=0}"/>
                 </Grid.RenderTransform>
                 <Border Tag="{Binding Inspection.Motion.IsMoving}" Style="{StaticResource OverheadBodyStyle}" CornerRadius="17"/>
                 <Ellipse Stroke="{StaticResource AccentBlueBrush}" StrokeThickness="2"/>
                 <Ellipse Margin="8" Stroke="{StaticResource TextPrimaryBrush}"/>
                 <Path Data="M 7,17 H 27 M 17,7 V 27" Stroke="{StaticResource TextPrimaryBrush}"/>
                 <TextBlock Text="{ui:Text 'Camera'}" Style="{StaticResource MovingToolLabelStyle}"
+                    HorizontalAlignment="Right" VerticalAlignment="Center" Margin="-80,0,40,0"/>
+            </Grid>
+            <Grid Tag="{Binding InspectionTools.Probe}" Style="{StaticResource MovingToolStyle}">
+                <Grid.RenderTransform>
+                    <TranslateTransform X="{Binding InspectionTools.Probe.X, FallbackValue=0}"
+                        Y="{Binding InspectionTools.Probe.Y, FallbackValue=0}"/>
+                </Grid.RenderTransform>
+                <Path Data="M 17,4 L 30,17 17,30 4,17 Z" Stroke="{StaticResource AccentGreenBrush}"
+                    StrokeThickness="2" StrokeLineJoin="Round" Fill="{StaticResource MachineOverlayBrush}"/>
+                <Ellipse Width="6" Height="6" Fill="{StaticResource AccentGreenBrush}"/>
+                <TextBlock Text="LVDT" Style="{StaticResource MovingToolLabelStyle}"
                     HorizontalAlignment="Left" VerticalAlignment="Center" Margin="40,0,-80,0"/>
             </Grid>
         </Canvas>

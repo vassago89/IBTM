@@ -281,6 +281,52 @@ public sealed class PcbHistoryTests
     }
 
     [Fact]
+    public async Task ExistingBoltResultsUseCurrentRecipeTorqueLimitsByIdAndStage()
+    {
+        await using var services = MachineTestSupport.CreateDiagnosticServices();
+        var recipes = services.GetRequiredService<RecipeManager>();
+        var settings = services.GetRequiredService<MachineSettings>();
+        settings.BoltFastening.AcceptTorqueError335AtOrAboveTarget = true;
+        var bolt = new BoltPoint { Head = FasteningHead.Pickup, MaximumTorque = 9, PreliminaryMaximumTorque = 1.5 };
+        recipes.Current.Pcb.BoltPoints = [new() { MaximumTorque = 5 }, bolt];
+        var controller = new BoltControllerData("COM9", 1, 1, 250, 1, 7.8, 200, 0, 0, 360, 1, 335, 0, 0, 0, null)
+        {
+            TorqueCompensationPercent = 100,
+        };
+        var legacy = System.Text.Json.JsonSerializer.Deserialize<BoltResult>(
+            """{"Success":true,"Torque":9.3,"MaximumTorque":8.5}""")!;
+        var final = legacy with
+        {
+            Stage = BoltFasteningStage.FinalBeforeRetightening,
+            Controller = controller,
+            PreliminaryResult = new(true, 1.6) { Stage = BoltFasteningStage.Preliminary, Controller = controller },
+        };
+        var repeat = legacy with { Stage = BoltFasteningStage.Retightening, Controller = controller, PreviousFinalResult = final };
+        var details = services.GetRequiredService<PcbResultsViewModel>();
+        var now = DateTimeOffset.Now;
+        details.Record = new(1, now, now, recipes.Current.Name, HeatSinkSlot.HeatSink1, null,
+            AssemblyResult.Ok, AssemblyResult.Ok, AssemblyResult.Ok, new Dictionary<Guid, BoltResult>(),
+            new Dictionary<Guid, BoltResult> { [bolt.Id] = repeat }, [bolt.Id]);
+        var row = Assert.Single(details.BoltResults);
+        Assert.Equal($">{9:0.00}", row.Torque.Text);
+        Assert.Equal(new[] { $">{1.5:0.00}", $">{9:0.00}", $">{9:0.00}" },
+            details.BoltStages.Select(stage => stage.Torque.Text));
+
+        bolt.MaximumTorque = 9.5;
+        bolt.PreliminaryMaximumTorque = null;
+        await recipes.SaveAsync(recipes.Current.Name);
+        Assert.Equal(9.3.ToString("0.###"), row.Torque.Text);
+        await recipes.LoadAsync(recipes.Current.Name);
+        Assert.False(row.Torque.ShowMaximum);
+        Assert.All(details.BoltStages, stage => Assert.False(stage.Torque.ShowMaximum));
+        recipes.Current.Pcb.BoltPoints.Clear();
+        recipes.Current.Pcb.BoltPoints.Add(new() { MaximumTorque = 5 });
+        Assert.Equal(9.3.ToString("0.###"), row.Torque.Text);
+        Assert.Same(repeat, row.Result);
+        await details.ShutdownAsync();
+    }
+
+    [Fact]
     public async Task ResultHistoryPersistsEachStageCurveAndReloadsItForDetails()
     {
         await using var services = MachineTestSupport.CreateDiagnosticServices();
@@ -1091,7 +1137,6 @@ public sealed class PcbHistoryTests
                 [VirtualTestSupport.BoltId(1)] = new(false, 0.75, Error: "Controller error 42")
                 {
                     RecordedAt = september,
-                    MaximumTorque = 0.72,
                     Controller = new("COM10", 1, 21, 876, 3, 1.2, 950, 3156, 19, 3175,
                         9, 42, 0, 6, 87, [21, 876, 3, 120, 75, 950, 3156, 19, 3175, 9, 42, 0, 6, 87])
                     {
@@ -1115,8 +1160,7 @@ public sealed class PcbHistoryTests
         Assert.Equal(september, saved.ShootingBoltResults[VirtualTestSupport.BoltId(1)].RecordedAt);
         Assert.Equal(19, saved.ShootingBoltResults[VirtualTestSupport.BoltId(1)].Controller!.Angle2);
         Assert.Equal((ushort)95, saved.ShootingBoltResults[VirtualTestSupport.BoltId(1)].Controller!.TorqueCompensationPercent);
-        Assert.Equal(0.72, saved.ShootingBoltResults[VirtualTestSupport.BoltId(1)].MaximumTorque);
-        Assert.False(saved.ShootingBoltResults[VirtualTestSupport.BoltId(1)].IsMaximumTorqueExceeded);
+        Assert.Equal(0.7125, saved.ShootingBoltResults[VirtualTestSupport.BoltId(1)].CompensatedTorque);
         Assert.Equal(new ushort[] { 21, 876, 3, 120, 75, 950, 3156, 19, 3175, 9, 42, 0, 6, 87 },
             saved.ShootingBoltResults[VirtualTestSupport.BoltId(1)].Controller!.Registers);
         Assert.Equal(1.2, saved.PickupBoltResults[VirtualTestSupport.BoltId(2)].Torque);
@@ -1263,7 +1307,7 @@ public sealed class PcbHistoryTests
         var fastening = services.GetRequiredService<BoltFasteningStation>().Station;
         var inspection = services.GetRequiredService<InspectionStation>().Station;
         var layout = services.GetRequiredService<RecipeManager>().Current.Pcb;
-        var ipm = new BoltPoint { Name = "IPM 1", Head = FasteningHead.Pickup };
+        var ipm = new BoltPoint { Name = "IPM 1", Head = FasteningHead.Pickup, MaximumTorque = 7 };
         var pcb = new BoltPoint { Name = "PCB 1" };
         var other = new BoltPoint { Name = "PCB 1", HeatSink = HeatSinkSlot.HeatSink2 };
         layout.BoltPoints = [pcb, other, ipm];
@@ -1300,8 +1344,19 @@ public sealed class PcbHistoryTests
             first.RecordHeight(ipm.Id, new(now, new(3, 4, 11), 10, 1, 1.2));
             Assert.Equal("PCB-A", firstPanel.Barcode);
             Assert.Collection(firstPanel.Bolts,
-                row => Assert.Equal(new InspectionBoltRow("IPM 1", "8", "OK", 1, "OK"), row),
-                row => Assert.Equal(new InspectionBoltRow("PCB 1", null, UiText.Get("Manual"), 1.5, "NG"), row));
+                row => Assert.Equal(("IPM 1", "8", "OK", 1d, "OK"),
+                    (row.Name, row.Torque.Text, row.FasteningVerdict, row.Height, row.HeightVerdict)),
+                row => Assert.Equal(("PCB 1", (string?)null, UiText.Get("Manual"), 1.5, "NG"),
+                    (row.Name, row.Torque.Text, row.FasteningVerdict, row.Height, row.HeightVerdict)));
+            Assert.False(firstPanel.Bolts[0].Torque.ShowMaximum);
+            settings.BoltFastening.AcceptTorqueError335AtOrAboveTarget = true;
+            Assert.True(firstPanel.Bolts[0].Torque.ShowMaximum);
+            Assert.Equal($">{7:0.00}", firstPanel.Bolts[0].Torque.Text);
+            ipm.MaximumTorque = 8;
+            Assert.Equal("8", firstPanel.Bolts[0].Torque.Text);
+            ipm.MaximumTorque = 7;
+            settings.BoltFastening.AcceptTorqueError335AtOrAboveTarget = false;
+            Assert.Equal("8", firstPanel.Bolts[0].Torque.Text);
             Assert.Empty(secondPanel.Bolts);
             second.IsDataMatrixNgExcluded = true;
             second.PcbBarcode = null;
@@ -1313,7 +1368,7 @@ public sealed class PcbHistoryTests
             Assert.Equal("NG", firstPanel.Status);
             Assert.Equal("OK", secondPanel.Status);
             Assert.Equal(UiText.Get("Not read"), secondPanel.Barcode);
-            Assert.Null(Assert.Single(secondPanel.Bolts).TorqueText);
+            Assert.Null(Assert.Single(secondPanel.Bolts).Torque.Text);
             first.ClearInspectionResults();
             Assert.Null(firstPanel.Barcode);
             Assert.Empty(firstPanel.Bolts);

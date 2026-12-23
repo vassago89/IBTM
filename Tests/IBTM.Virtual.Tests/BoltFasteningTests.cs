@@ -1105,7 +1105,7 @@ public sealed class BoltFasteningTests
             Assert.Equal(4, pickups);
             Assert.Equal(resume ? 2 : 1, tableLowerings);
             var stageResults = bolts.SelectMany(bolt => new PcbBoltResultView(bolt.Id, null, bolt.Head,
-                work.GetAssembly(bolt.HeatSink).PickupBoltResults[bolt.Id], null).StageResults).ToArray();
+                work.GetAssembly(bolt.HeatSink).PickupBoltResults[bolt.Id], null, settings).StageResults).ToArray();
             Assert.Equal(expected.Length, stageResults.Length);
             Assert.All(stageResults.Where(row => row.Result.ToolHead == FasteningHead.Pickup), row =>
             {
@@ -1275,12 +1275,9 @@ public sealed class BoltFasteningTests
         var result = assembly.PickupBoltResults[bolt.Id];
         Assert.True(result.PreliminaryResult!.Success);
         Assert.Equal(1.6, result.PreliminaryResult.CompensatedTorque);
-        Assert.Equal(1.8, result.PreliminaryResult.MaximumTorque);
-        Assert.False(result.PreliminaryResult.IsMaximumTorqueExceeded);
         Assert.Equal(expectedOk, result.Success);
         Assert.Equal(expectedOk ? AssemblyResult.Ok : AssemblyResult.Ng, assembly.FasteningResult);
-        Assert.Equal(maximum, result.MaximumTorque);
-        Assert.Equal(measured / 100.0 > maximum, result.IsMaximumTorqueExceeded);
+        Assert.DoesNotContain("MaximumTorque", System.Text.Json.JsonSerializer.Serialize(result));
         Assert.Equal(measured / 100.0, result.Torque);
         Assert.Equal(error, result.Controller!.ErrorCode);
         Assert.Equal((ushort)AdcEventStatus.Error, result.Controller.StatusCode);

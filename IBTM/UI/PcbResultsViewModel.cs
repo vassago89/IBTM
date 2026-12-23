@@ -9,6 +9,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using IBTM.BoltFastening;
 using IBTM.Core;
 using IBTM.Device;
 using IBTM.Hantas;
@@ -23,15 +24,17 @@ public partial class PcbResultsViewModel : ObservableObject
     private readonly MachineStore _store;
     private readonly RecipeManager _recipes;
     private readonly InspectionImageLoader _images;
+    private readonly BoltFasteningSettings _fasteningSettings;
     private readonly ILogger<PcbResultsViewModel> _log;
     private bool _shuttingDown;
 
     public PcbResultsViewModel(MachineStore store, RecipeManager recipes, InspectionImageLoader images,
-        ILogger<PcbResultsViewModel> log)
+        BoltFasteningSettings fasteningSettings, ILogger<PcbResultsViewModel> log)
     {
         _store = store;
         _recipes = recipes;
         _images = images;
+        _fasteningSettings = fasteningSettings;
         _log = log;
         LoadImagesCommand = new AsyncRelayCommand(LoadImagesAsync, AsyncRelayCommandOptions.AllowConcurrentExecutions);
         LoadCurvesCommand = new AsyncRelayCommand(LoadCurvesAsync, AsyncRelayCommandOptions.AllowConcurrentExecutions);
@@ -144,7 +147,7 @@ public partial class PcbResultsViewModel : ObservableObject
             if (row is null)
             {
                 BoltResults.Insert(index, new(result.Key, record!.GetBoltOrdinal(result.Key), result.Head,
-                    result.Value, recipe));
+                    result.Value, recipe, _fasteningSettings));
             }
             else
             {
@@ -172,7 +175,7 @@ public partial class PcbResultsViewModel : ObservableObject
             if (row is null)
             {
                 BoltStages.Insert(index, new(stage.BoltId, stage.Ordinal, stage.Head,
-                    stage.Result, stage.Recipe));
+                    stage.Result, stage.Recipe, _fasteningSettings));
             }
             else
             {
@@ -471,11 +474,38 @@ public partial class PcbResultsViewModel : ObservableObject
     }
 }
 
+public readonly record struct TorqueDisplay(
+    BoltResult? Result, BoltFasteningSettings Settings, PcbLayout? Layout, Guid BoltId)
+{
+    private double? ExceededMaximum
+    {
+        get
+        {
+            if (Result?.CompensatedTorque is not { } torque || !Settings.AcceptTorqueError335AtOrAboveTarget)
+                return null;
+
+            var id = BoltId;
+            var bolt = Layout?.BoltPoints.FirstOrDefault(point => point.Id == id);
+            var maximum = Result.Stage == BoltFasteningStage.Preliminary
+                ? bolt?.PreliminaryMaximumTorque : bolt?.MaximumTorque;
+            // ADC reports hundredths and compensation is an integer percentage.
+            return Math.Round(torque, 4) > maximum ? maximum : null;
+        }
+    }
+
+    public bool ShowMaximum => ExceededMaximum.HasValue;
+    public string? Text => ExceededMaximum is { } maximum
+        ? $">{maximum:0.00############}" : Result?.CompensatedTorque?.ToString("0.###");
+}
+
 public sealed partial class PcbBoltResultView : ObservableObject
 {
+    private readonly BoltFasteningSettings _fasteningSettings;
+
     public PcbBoltResultView(Guid boltId, int? ordinal, FasteningHead head,
-        BoltResult result, Recipe? recipe)
+        BoltResult result, Recipe? recipe, BoltFasteningSettings fasteningSettings)
     {
+        _fasteningSettings = fasteningSettings;
         BoltId = boltId;
         Ordinal = ordinal;
         Head = head;
@@ -486,9 +516,10 @@ public sealed partial class PcbBoltResultView : ObservableObject
     public Guid BoltId { get; }
     public int? Ordinal { get; }
     public FasteningHead Head { get; }
+    public TorqueDisplay Torque => new(Result, _fasteningSettings, Recipe?.Pcb, BoltId);
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HeadLabel), nameof(Title), nameof(Verdict), nameof(StageVerdict),
+    [NotifyPropertyChangedFor(nameof(Torque), nameof(HeadLabel), nameof(Title), nameof(Verdict), nameof(StageVerdict),
         nameof(ControllerStatus), nameof(Direction), nameof(ControllerErrorDescription), nameof(RegisterText))]
     public partial BoltResult Result { get; set; }
 
@@ -498,9 +529,10 @@ public sealed partial class PcbBoltResultView : ObservableObject
         set
         {
             field = value;
-            // Recipe edits also change names on the existing recipe instance.
+            // Names and torque limits can change on the same recipe instance.
             OnPropertyChanged(nameof(BoltLabel));
             OnPropertyChanged(nameof(Title));
+            OnPropertyChanged(nameof(Torque));
         }
     }
 
@@ -522,9 +554,9 @@ public sealed partial class PcbBoltResultView : ObservableObject
         get
         {
             if ((Result.PreliminaryResult ?? Result.PreviousFinalResult?.PreliminaryResult) is { } preliminary)
-                yield return new(BoltId, Ordinal, Head, preliminary, Recipe);
+                yield return new(BoltId, Ordinal, Head, preliminary, Recipe, _fasteningSettings);
             if (Result.PreviousFinalResult is { } previousFinal)
-                yield return new(BoltId, Ordinal, Head, previousFinal, Recipe);
+                yield return new(BoltId, Ordinal, Head, previousFinal, Recipe, _fasteningSettings);
             yield return this;
         }
     }

@@ -11,12 +11,17 @@ using IBTM.Storage;
 
 namespace IBTM.UI;
 
+public readonly record struct InspectionToolPositions(Point? Gripper, Point? Camera, Point? Probe);
+
 public sealed class MachineDiagramMapper
 {
+    private const double ShuttleCenterY = MachineDiagramLayout.NgConveyorTop + MachineDiagramLayout.PlatePadding
+        + MachineDiagramLayout.NgPositionHeight / 2;
     private readonly RecipeManager _recipes;
     private readonly PcbSupplySettings _supply;
     private readonly PcbPlacementHandlerSettings _placement;
     private readonly BoltFasteningSettings _fastening;
+    private readonly InspectionGantrySettings _gantry;
     private readonly NgCarrierTransferSettings _transfer;
     private static readonly Point s_supplyPcb1;
     private static readonly Point s_supplyPcb2;
@@ -52,12 +57,14 @@ public sealed class MachineDiagramMapper
         PcbSupplySettings supply,
         PcbPlacementHandlerSettings placement,
         BoltFasteningSettings fastening,
+        InspectionGantrySettings gantry,
         NgCarrierTransferSettings transfer)
     {
         _recipes = recipes;
         _supply = supply;
         _placement = placement;
         _fastening = fastening;
+        _gantry = gantry;
         _transfer = transfer;
     }
 
@@ -167,7 +174,7 @@ public sealed class MachineDiagramMapper
             MachineDiagramLayout.CarrierCenterY);
         var s3 = MachineDiagramLayout.InspectionCarrierCenter;
 
-        // Both tools on a gantry travel by the same amount, even when a different tool is active.
+        // Tools on the same gantry travel together.
         var fastening = shooting ?? pickup;
         var headTravel = new Matrix(fastening?.ScaleX ?? 1, 0, 0, fastening?.ScaleY ?? -1, 0, 0);
         if (pickup is { } ipm && _fastening.PickupPosition is { } feeder && feeder.Y > ipm.Center.Y)
@@ -183,10 +190,8 @@ public sealed class MachineDiagramMapper
         if (_transfer.CarrierPickupPosition is { } carrier)
         {
             gripper = new Point(carrier.X, carrier.Y);
-            var shuttleY = MachineDiagramLayout.NgConveyorTop + MachineDiagramLayout.PlatePadding
-                + MachineDiagramLayout.NgPositionHeight / 2;
             if (shuttle.Y != carrier.Y)
-                inspectionTravel = TravelTo(gripper.Value, shuttle, new Vector(0, shuttleY - s3.Y), inspectionTravel.M11);
+                inspectionTravel = TravelTo(gripper.Value, shuttle, new Vector(0, ShuttleCenterY - s3.Y), inspectionTravel.M11);
         }
         return (AtCarrier(headTravel, pickup?.Center, s2), AtCarrier(headTravel, shooting?.Center, s2),
             AtCarrier(inspectionTravel, inspection?.Center, s3), AtCarrier(inspectionTravel, gripper, s3));
@@ -212,6 +217,40 @@ public sealed class MachineDiagramMapper
                 ? (frame.Center + offset / count, frame.ScaleX, frame.ScaleY)
                 : CarrierFrame(slots);
         }
+    }
+
+    public InspectionToolPositions GetInspectionPositions(
+        MotionPosition current, Matrix? cameraMap, Matrix? gripperMap, bool? carrierDetected)
+    {
+        if (current is not { X: { } x, Y: { } y } || !double.IsFinite(x) || !double.IsFinite(y))
+            return default;
+
+        var xy = new Point(x, y);
+        var gripper = gripperMap?.Transform(xy);
+        if (cameraMap is not { } map)
+            return new(gripper, null, null);
+
+        var camera = map.Transform(xy);
+        if (gripper is { } pick)
+        {
+            // Both tools share one X. Use the carrier path during transfer and blend
+            // into the taught inspection frame as the empty gripper clears each plate.
+            var distance = Math.Min(Math.Abs(pick.Y - MachineDiagramLayout.InspectionCarrierCenter.Y),
+                Math.Abs(pick.Y - ShuttleCenterY));
+            var weight = carrierDetected == true ? 0 : Math.Min(distance / MachineDiagramLayout.CarrierHeight, 1);
+            camera.X = pick.X + (camera.X - pick.X) * weight;
+            gripper = new Point(camera.X, pick.Y);
+        }
+
+        // Measuring the same point commands camera XY + offset. Draw the tip in the opposite direction.
+        var probe = camera - map.Transform(new Vector(_gantry.ProbeOffsetX, _gantry.ProbeOffsetY));
+
+        // Compress only the empty space below S3 to leave the backup side view visible.
+        var plateBottom = MachineDiagramLayout.InspectionCarrierCenter.Y + MachineDiagramLayout.PlateHeight / 2;
+        var shift = Math.Max(0, Math.Min(camera.Y, probe.Y) - plateBottom) * 0.6;
+        camera.Y -= shift;
+        probe.Y -= shift;
+        return new(gripper, camera, probe);
     }
 
     private static (Point Center, double ScaleX, double ScaleY)? CarrierFrame(Rect[] slots)

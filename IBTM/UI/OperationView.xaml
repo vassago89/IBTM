@@ -26,9 +26,9 @@
                 <MultiDataTrigger>
                     <MultiDataTrigger.Conditions>
                         <Condition Binding="{Binding FasteningVerdict}" Value="OK"/>
-                        <Condition Binding="{Binding IsMaximumTorqueExceeded}" Value="True"/>
+                        <Condition Binding="{Binding Torque.ShowMaximum}" Value="True"/>
                     </MultiDataTrigger.Conditions>
-                    <Setter Property="Opacity" Value="0.5"/>
+                    <Setter Property="Opacity" Value="0.9"/>
                 </MultiDataTrigger>
             </Style.Triggers>
         </Style>
@@ -47,7 +47,7 @@
                         <ColumnDefinition Width="46"/>
                     </Grid.ColumnDefinitions>
                     <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}" VerticalAlignment="Center"/>
-                    <TextBlock Grid.Column="1" Text="{Binding TorqueText, TargetNullValue=—}"
+                    <TextBlock Grid.Column="1" Text="{Binding Torque.Text, TargetNullValue=—}"
                         Tag="{Binding FasteningVerdict}" Style="{StaticResource InspectionTorque}"/>
                     <TextBlock Grid.Column="2" Text="{Binding FasteningVerdict}" Tag="{Binding FasteningVerdict}" Style="{StaticResource InspectionVerdict}"/>
                     <TextBlock Grid.Column="3" Text="{Binding Height, StringFormat=0.000}"

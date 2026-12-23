@@ -1522,7 +1522,7 @@ public sealed class MachineLifecycleTests
                 Assert.Equal(pcb == unreadPcb ? UiText.Get("NG · Not Read") : assembly.PcbBarcode, panel.Barcode);
                 Assert.Equal(UiText.Get(assembly.Result), panel.Status);
                 Assert.Equal(2, panel.Bolts.Count);
-                Assert.All(panel.Bolts, row => Assert.Null(row.TorqueText));
+                Assert.All(panel.Bolts, row => Assert.Null(row.Torque.Text));
             }
             Assert.Equal(UiText.Get("NG · Not Read"), unreadPcb == HeatSinkSlot.HeatSink1 ? view.InspectionPcb1Barcode : view.InspectionPcb2Barcode);
             Assert.True(work.HasNg);
@@ -6525,7 +6525,7 @@ public sealed class MachineLifecycleTests
             Assert.Null(saved.Torque);
             Assert.Null(saved.Controller);
             Assert.Null(saved.TorqueCurve);
-            Assert.Equal("OK", new PcbBoltResultView(manual.Id, 1, head, saved, null).Verdict);
+            Assert.Equal("OK", new PcbBoltResultView(manual.Id, 1, head, saved, null, settings.BoltFastening).Verdict);
             var savedOther = (other.Head == FasteningHead.Pickup ? record.PickupBoltResults : record.ShootingBoltResults)[other.Id];
             Assert.Equal(BoltResultSource.Controller, savedOther.Source);
             Assert.Equal(kept.TorqueCurve!.Torques, savedOther.TorqueCurve!.Torques);

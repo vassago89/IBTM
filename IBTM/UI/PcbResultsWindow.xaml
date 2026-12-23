@@ -29,8 +29,8 @@
         </Style>
         <Style x:Key="TorqueCellValue" TargetType="TextBlock" BasedOn="{x:Static DataGridTextColumn.DefaultElementStyle}">
             <Style.Triggers>
-                <DataTrigger Binding="{Binding Result.IsMaximumTorqueExceeded}" Value="True">
-                    <Setter Property="Opacity" Value="0.5"/>
+                <DataTrigger Binding="{Binding Torque.ShowMaximum}" Value="True">
+                    <Setter Property="Opacity" Value="0.9"/>
                 </DataTrigger>
             </Style.Triggers>
         </Style>
@@ -261,7 +261,7 @@
                                     <TextBlock Style="{StaticResource ManualBoltResultLabel}"/>
                                 </StackPanel>
                             </DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
-                            <DataGridTextColumn Header="{ui:Text 'Torque'}" Binding="{Binding Result.TorqueText, TargetNullValue='—', FallbackValue='—'}" SortMemberPath="Result.CompensatedTorque"
+                            <DataGridTextColumn Header="{ui:Text 'Torque'}" Binding="{Binding Torque.Text, TargetNullValue='—', FallbackValue='—'}" SortMemberPath="Result.CompensatedTorque"
                                                 ElementStyle="{StaticResource TorqueCellValue}" Width="85"/>
                             <DataGridTextColumn Header="{ui:Text 'Z feed distance (mm)'}" Binding="{Binding Result.ZFeedDistance, StringFormat=0.###, TargetNullValue='—', FallbackValue='—'}" Width="Auto" MinWidth="110"/>
                             <DataGridTextColumn Header="{ui:Text 'Turns'}" Binding="{Binding Result.TotalTurns, StringFormat=0.###, TargetNullValue='—', FallbackValue='—'}" Width="105"/>
@@ -328,7 +328,7 @@
                                                             <TextBlock Style="{StaticResource ManualBoltResultLabel}"/>
                                                         </StackPanel>
                                                     </DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
-                                                    <DataGridTextColumn Header="{ui:Text 'Torque'}" Binding="{Binding Result.TorqueText, TargetNullValue='—', FallbackValue='—'}" SortMemberPath="Result.CompensatedTorque"
+                                                    <DataGridTextColumn Header="{ui:Text 'Torque'}" Binding="{Binding Torque.Text, TargetNullValue='—', FallbackValue='—'}" SortMemberPath="Result.CompensatedTorque"
                                                                         ElementStyle="{StaticResource TorqueCellValue}" Width="95"/>
                                                     <DataGridTextColumn Header="{ui:Text 'Z feed distance (mm)'}" Binding="{Binding Result.ZFeedDistance, StringFormat=0.###, TargetNullValue='—', FallbackValue='—'}" Width="Auto" MinWidth="110"/>
                                                     <DataGridTemplateColumn Header="{ui:Text 'Graph'}" Width="Auto" MinWidth="65">
@@ -386,12 +386,12 @@
                                     <UniformGrid Columns="4" Margin="0,8,0,0" VerticalAlignment="Top">
                                         <StackPanel Style="{StaticResource Metric}">
                                             <TextBlock Text="{ui:Text 'Torque'}" Style="{StaticResource CaptionTextStyle}"/>
-                                            <TextBlock Text="{Binding SelectedBoltStage.Result.TorqueText, TargetNullValue='—', FallbackValue='—'}">
+                                            <TextBlock Text="{Binding SelectedBoltStage.Torque.Text, TargetNullValue='—', FallbackValue='—'}">
                                                 <TextBlock.Style>
                                                     <Style TargetType="TextBlock" BasedOn="{StaticResource MetricValue}">
                                                         <Style.Triggers>
-                                                            <DataTrigger Binding="{Binding SelectedBoltStage.Result.IsMaximumTorqueExceeded}" Value="True">
-                                                                <Setter Property="Opacity" Value="0.5"/>
+                                                            <DataTrigger Binding="{Binding SelectedBoltStage.Torque.ShowMaximum}" Value="True">
+                                                                <Setter Property="Opacity" Value="0.9"/>
                                                             </DataTrigger>
                                                         </Style.Triggers>
                                                     </Style>
