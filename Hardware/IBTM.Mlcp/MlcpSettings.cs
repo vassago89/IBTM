@@ -19,6 +19,17 @@ public sealed class MlcpSettings : Setting
         }
     } = 3000;
 
+    public int FirstMeasurementDelayMilliseconds
+    {
+        get;
+        set
+        {
+            if (value < 0)
+                throw new ArgumentOutOfRangeException(nameof(value), UiText.Get("First measurement delay must be zero or greater"));
+            field = value;
+        }
+    } = 1_000;
+
     public int RepeatDelayMilliseconds
     {
         get;

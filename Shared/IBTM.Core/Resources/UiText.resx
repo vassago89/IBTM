@@ -3490,6 +3490,8 @@ Supply: PCB 1, travel Z</value>
   <data name="protocol test" xml:space="preserve"><value>Protocol test</value></data>
   <data name="port open" xml:space="preserve"><value>Port open</value></data>
   <data name="response timeout (s)" xml:space="preserve"><value>Response timeout (s)</value></data>
+  <data name="settling time after lowering before first measurement (s)" xml:space="preserve"><value>Settling time after lowering before first measurement (s)</value></data>
+  <data name="first measurement delay must be zero or greater" xml:space="preserve"><value>First measurement delay must be zero or greater</value></data>
   <data name="repeat measurement delay (s)" xml:space="preserve"><value>Repeat measurement delay (s)</value></data>
   <data name="repeat delay must be zero or greater" xml:space="preserve"><value>Repeat delay must be zero or greater</value></data>
   <data name="command format" xml:space="preserve"><value>Command format</value></data>
@@ -4573,7 +4575,6 @@ Supply: PCB 1, travel Z</value>
   <data name="search area · binary" xml:space="preserve"><value>Search area · binary</value></data>
   <data name="readings per point" xml:space="preserve"><value>Readings per point</value></data>
   <data name="enter 1 to 99 readings per point" xml:space="preserve"><value>Enter 1 to 99 readings per point</value></data>
-  <data name="lvdt contact lost during measurement" xml:space="preserve"><value>LVDT contact lost during measurement</value></data>
   <data name="lvdt graph" xml:space="preserve"><value>LVDT graph</value></data>
   <data name="no lvdt readings" xml:space="preserve"><value>No LVDT readings</value></data>
   <data name="raw mean {0:0.###} mm ({1})" xml:space="preserve"><value>Raw mean {0:0.###} mm ({1})</value></data>

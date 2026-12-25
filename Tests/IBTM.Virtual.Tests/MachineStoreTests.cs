@@ -444,6 +444,10 @@ public sealed class MachineStoreTests
         settings.NgConveyor.CarrierStopDelaySeconds = 0;
         settings.NgConveyor.CarrierStopDelaySeconds = 0.25;
         settings.Lighting.StabilizationDelayMilliseconds = 375;
+        Assert.Equal(1_000, settings.Mlcp.FirstMeasurementDelayMilliseconds);
+        Assert.Throws<ArgumentOutOfRangeException>(() => settings.Mlcp.FirstMeasurementDelayMilliseconds = -1);
+        settings.Mlcp.FirstMeasurementDelayMilliseconds = 750;
+        settings.Mlcp.RepeatDelayMilliseconds = 500;
         settings.IoBoltHardware.Outputs[OutputIo.ShootingBoltStart].Number = 115;
         await store.SaveSettingsAsync(settings.Sections);
         var recipe = new Recipe { Name = "Part", CarrierImages = [new() { Number = 1 }] };

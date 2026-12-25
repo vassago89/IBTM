@@ -150,7 +150,7 @@ public sealed class HeightInspectionTests
         var station = new InspectionStation(work, motion, new(motion), new NgCarrierConveyor(io, new(), units),
             settings, new() { WaitingPosition = new(), CarrierPickupPosition = new() }, io, units,
             camera, new VirtualLightController(), new() { StabilizationDelayMilliseconds = 0 }, recipes,
-            controller, new() { PortName = "Virtual", RepeatDelayMilliseconds = 80 });
+            controller, new() { PortName = "Virtual", FirstMeasurementDelayMilliseconds = 50, RepeatDelayMilliseconds = 80 });
         motion.PositionChanged += (x, y, z) =>
         {
             if (station.Step is not InspectionStationState.FindingFiducials)
@@ -213,6 +213,8 @@ public sealed class HeightInspectionTests
         var second = work.GetAssembly(HeatSinkSlot.HeatSink2);
         Assert.Equal(10, first.HeightReference!.Point1.Value);
         Assert.Equal(20, second.HeightReference!.Point1.Value);
+        Assert.True(first.HeightReference.Point1.Readings[0].ElapsedSeconds >= 0.04);
+        Assert.True(second.HeightReference.Point3.Readings[0].ElapsedSeconds >= 0.04);
         Assert.NotSame(first.Alignment, second.Alignment);
         if (failSecondMark)
         {
@@ -240,6 +242,7 @@ public sealed class HeightInspectionTests
         Assert.Equal(1.5, first.HeightResults[bolt1.Id].Height, 8);
         var readings = first.HeightResults[bolt1.Id].Sample.Readings;
         Assert.Equal(new[] { 12.4, 12.8 }, readings.Select(point => point.Displacement));
+        Assert.True(readings[0].ElapsedSeconds >= 0.04);
         Assert.True(readings[1].ElapsedSeconds - readings[0].ElapsedSeconds >= 0.06);
         Assert.False(Assert.Single(second.HeightResults).Value.Success);
         Assert.Equal(2, second.HeightResults[bolt2.Id].Height, 8);
@@ -270,7 +273,7 @@ public sealed class HeightInspectionTests
         var station = new InspectionStation(BackupPlateStation.CreateInspection(io), motion, new(motion),
             new NgCarrierConveyor(io, new(), units), new() { ProbeOffsetX = 2 }, new(), io, units,
             new VirtualCamera(() => motion.Position, () => []), new VirtualLightController(), new(),
-            new(OpenMachineStore(), new()), controller, new() { PortName = "Virtual" });
+            new(OpenMachineStore(), new()), controller, new() { PortName = "Virtual", FirstMeasurementDelayMilliseconds = 0 });
         io.SetInput(InputIo.InspectionBackupPlateDown, true);
         Assert.True(await station.HomeHorizontalAsync());
         await Assert.ThrowsAsync<TimeoutException>(() => station.MeasureHeightAtAsync(new() { X = 3, Y = 4 }, CancellationToken.None));

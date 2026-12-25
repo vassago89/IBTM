@@ -30,10 +30,11 @@ namespace IBTM.Virtual.Tests;
 public sealed class TeachingTests
 {
     [Fact]
-    public async Task LvdtWaitsOnlyBetweenReadingsAndRetractsOnCancellation()
+    public async Task LvdtUsesSeparateFirstAndRepeatDelaysAndRetractsOnCancellation()
     {
         var settings = FlowSettings();
         settings.Units = EnableOnly(MachineUnit.Inspection);
+        settings.Mlcp.FirstMeasurementDelayMilliseconds = 80;
         settings.Mlcp.RepeatDelayMilliseconds = 60_000;
         await using var services = CreateServices(settings);
         var machine = services.GetRequiredService<MachineController>();
@@ -46,7 +47,7 @@ public sealed class TeachingTests
         {
             recipe.HeightMeasurementCount = 1;
             var single = await inspection.MeasureHeightAtAsync(new(), stop.Token);
-            Assert.Single(single.Readings);
+            Assert.True(Assert.Single(single.Readings).ElapsedSeconds >= 0.06);
             Assert.True(inspection.IsProbeRetracted);
 
             recipe.HeightMeasurementCount = 2;
@@ -62,6 +63,57 @@ public sealed class TeachingTests
             stop.Cancel();
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() => measurement.WaitAsync(TimeSpan.FromSeconds(3)));
             Assert.Equal(1, requests);
+            Assert.True(inspection.IsProbeRetracted);
+        }
+        finally
+        {
+            await machine.ShutdownAsync();
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task LvdtRetractsAfterCancellationBeforeStartOrSensorChangeDuringMeasurement(bool cancel)
+    {
+        var settings = FlowSettings();
+        settings.Units = EnableOnly(MachineUnit.Inspection);
+        settings.Mlcp.FirstMeasurementDelayMilliseconds = cancel ? 60_000 : 0;
+        await using var services = CreateServices(settings);
+        var machine = services.GetRequiredService<MachineController>();
+        var inspection = services.GetRequiredService<InspectionStation>();
+        var io = services.GetRequiredService<VirtualIoService>();
+        await machine.InitializeAsync();
+        await machine.HomeAsync(CancellationToken.None);
+        services.GetRequiredService<RecipeManager>().Current.BoltInspection.HeightMeasurementCount = 2;
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        try
+        {
+            var requests = 0;
+            services.GetRequiredService<MlcpController>().FrameTransferred += (direction, bytes) =>
+            {
+                if (direction != MlcpFrameDirection.Transmit)
+                    return;
+                requests++;
+                if (requests == 1)
+                    io.SetInput(InputIo.InspectionProbeDown, false);
+                else
+                    io.SetInput(InputIo.InspectionProbeUp, true);
+            };
+            var measurement = inspection.MeasureHeightAtAsync(new(), stop.Token);
+            if (cancel)
+            {
+                await WaitUntilAsync(() => io.GetInput(InputIo.InspectionProbeDown));
+                stop.Cancel();
+                await Assert.ThrowsAnyAsync<OperationCanceledException>(() => measurement);
+                Assert.Equal(0, requests);
+            }
+            else
+            {
+                var sample = await measurement;
+                Assert.Equal(2, requests);
+                Assert.Equal(2, sample.Readings.Length);
+            }
             Assert.True(inspection.IsProbeRetracted);
         }
         finally

@@ -46,7 +46,7 @@ public sealed class InspectionTests
         var station = new InspectionStation(work, motion, new(motion), new NgCarrierConveyor(io, new(), units),
             settings, new() { WaitingPosition = new(), CarrierPickupPosition = new() }, io, units,
             camera, new VirtualLightController(), new() { StabilizationDelayMilliseconds = 0 }, recipes,
-            VirtualTestSupport.CreateHeightController(), new() { PortName = "Virtual", RepeatDelayMilliseconds = 0 });
+            VirtualTestSupport.CreateHeightController(), new() { PortName = "Virtual", FirstMeasurementDelayMilliseconds = 0, RepeatDelayMilliseconds = 0 });
         io.SetInputs(
             (InputIo.InspectionHeatSink1Present, true),
             (InputIo.InspectionBackupPlateUp, false), (InputIo.InspectionBackupPlateDown, true),
@@ -211,7 +211,7 @@ public sealed class InspectionTests
             new VirtualCamera(() => motion.Position, () => []),
             new VirtualLightController(),
             new(),
-            recipes, VirtualTestSupport.CreateHeightController(), new() { PortName = "Virtual", RepeatDelayMilliseconds = 0 });
+            recipes, VirtualTestSupport.CreateHeightController(), new() { PortName = "Virtual", FirstMeasurementDelayMilliseconds = 0, RepeatDelayMilliseconds = 0 });
         io.SetInputs(
             (InputIo.InspectionHeatSink1Present, true), (InputIo.InspectionHeatSink2Present, true),
             (InputIo.InspectionBackupPlateUp, false), (InputIo.InspectionBackupPlateDown, true),
@@ -712,7 +712,7 @@ public sealed class InspectionTests
             camera,
             new VirtualLightController(),
             new LightingSettings { StabilizationDelayMilliseconds = 0 },
-            recipes, VirtualTestSupport.CreateHeightController(), new() { PortName = "Virtual", RepeatDelayMilliseconds = 0 });
+            recipes, VirtualTestSupport.CreateHeightController(), new() { PortName = "Virtual", FirstMeasurementDelayMilliseconds = 0, RepeatDelayMilliseconds = 0 });
 
         io.Initialize();
         motion.Initialize();

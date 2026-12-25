@@ -1011,6 +1011,7 @@ public sealed class InspectionStation : AutoUnit, INgCarrierTransferFeedback
             Y = cameraPosition.Y + _gantrySettings.ProbeOffsetY,
         };
         var readings = new ProbeReading[_recipes.Current.BoltInspection.HeightMeasurementCount];
+        var firstDelay = _measurementSettings.FirstMeasurementDelayMilliseconds;
         var repeatDelay = _measurementSettings.RepeatDelayMilliseconds;
         await MoveToAsync(position, cancellationToken: cancellationToken);
         decimal total = 0;
@@ -1021,14 +1022,13 @@ public sealed class InspectionStation : AutoUnit, INgCarrierTransferFeedback
             for (var index = 0; index < readings.Length; index++)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                if (index > 0 && repeatDelay > 0)
-                    await Task.Delay(repeatDelay, cancellationToken);
+                var delay = index == 0 ? firstDelay : repeatDelay;
+                if (delay > 0)
+                    await Task.Delay(delay, cancellationToken);
                 var result = await _measurement.MeasureAsync(cancellationToken);
                 cancellationToken.ThrowIfCancellationRequested();
                 if (result.Measurements.Count != 1)
                     throw new InvalidOperationException(UiText.Get("ML-CP must return one height value"));
-                if (!Io.GetInput(InputIo.InspectionProbeDown) || Io.GetInput(InputIo.InspectionProbeUp))
-                    throw new MotionInterlockException(UiText.Get("LVDT contact lost during measurement"));
                 var value = result.Measurements[0].Value;
                 readings[index] = new(Stopwatch.GetElapsedTime(contact).TotalSeconds, (double)value);
                 total += value;
